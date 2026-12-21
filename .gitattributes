@@ -3,3 +3,4 @@
 # Motor de 9,7 MB em uma linha só: guardar como está e não mostrar diferenças
 xadrez/lib/stockfish.js -text -diff linguist-vendored
 xadrez/lib/*.js linguist-vendored
+*.webp binary

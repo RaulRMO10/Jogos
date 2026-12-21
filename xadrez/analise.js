@@ -5,9 +5,10 @@ const Analise = (Chess => {
   const NOME = { p: 'peão', n: 'cavalo', b: 'bispo', r: 'torre', q: 'dama', k: 'rei' };
   const FEM = { r: 1, q: 1 };
   const LETRA = { K: 'R', Q: 'D', R: 'T', B: 'B', N: 'C' };
+  // "Melhor lance" é só para a primeira escolha do motor. O resto diz qual era o melhor.
   const CLASSES = {
     teoria: { nome: 'Teoria', cor: '#6b4a8f', sinal: 'T' }, melhor: { nome: 'Melhor lance', cor: '#17804d', sinal: '★' },
-    otimo: { nome: 'Ótimo', cor: '#17804d', sinal: '!' }, bom: { nome: 'Bom', cor: '#3f7d2e', sinal: '✓' },
+    otimo: { nome: 'Muito bom', cor: '#3f7d2e', sinal: '✓' }, bom: { nome: 'Aceitável', cor: '#54678c', sinal: '=' }, unico: { nome: 'Forçado', cor: '#54678c', sinal: '1' },
     imprecisao: { nome: 'Imprecisão', cor: '#8f6200', sinal: '?!' }, erro: { nome: 'Erro', cor: '#b84e00', sinal: '?' }, grave: { nome: 'Erro grave', cor: '#c21f3a', sinal: '??' },
   };
   const outra = c => (c === 'w' ? 'b' : 'w');
@@ -23,7 +24,7 @@ const Analise = (Chess => {
   // Chance de vitória (0 a 100) a partir da avaliação, com a curva usada pelo Lichess.
   const chance = a => (a.mate != null ? (a.mate > 0 ? 100 : 0) : 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * a.cp)) - 1));
   const vira = a => (a.mate != null ? { mate: -a.mate, cp: null } : { cp: -a.cp, mate: null });
-  const precisaoLance = perda => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * perda) - 3.1669 + 1));
+  const precisaoLance = perda => Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * perda) - 3.1669));
   function precisao(perdas) {
     if (!perdas.length) return null;
     const v = perdas.map(precisaoLance), media = v.reduce((a, b) => a + b, 0) / v.length, harm = v.length / v.reduce((a, b) => a + 1 / Math.max(b, 1), 0);
@@ -31,7 +32,23 @@ const Analise = (Chess => {
   }
   function classe(perda, melhor, livro) {
     if (livro && perda <= 3) return 'teoria';
-    return melhor || perda < 0.5 ? 'melhor' : perda <= 2 ? 'otimo' : perda <= 5 ? 'bom' : perda <= 10 ? 'imprecisao' : perda <= 20 ? 'erro' : 'grave';
+    return melhor ? 'melhor' : perda <= 2 ? 'otimo' : perda <= 5 ? 'bom' : perda <= 10 ? 'imprecisao' : perda <= 20 ? 'erro' : 'grave';
+  }
+  // Avaliação em centésimos de peão, com o mate valendo 15 peões, para comparar tudo na mesma régua.
+  const TETO = 1500;
+  const regua = a => (a.mate != null ? (a.mate > 0 ? TETO : -TETO) : Math.max(-TETO, Math.min(TETO, a.cp)));
+  const num = v => (Math.round(v * 10) / 10 === 0 ? '0,0' : (v > 0 ? '+' : '−') + Math.abs(v).toFixed(1).replace('.', ','));
+  // Em português: "+1,1", "−0,4", "mate em 3" (a favor) ou "leva mate em 3".
+  const aval = a => (a.mate != null ? (a.mate > 0 ? `mate em ${a.mate}` : a.mate < 0 ? `leva mate em ${-a.mate}` : 'mate') : num(a.cp / 100));
+  // Quanto o lance custou, em pontos de chance de vitória. Com a partida já decidida a chance quase não
+  // se mexe, então quem joga fora vantagem de peões também paga, até o tamanho de uma imprecisão.
+  function custo(topo, agora) {
+    const cp = Math.max(0, regua(topo) - regua(agora));
+    let p = Math.max(0, chance(topo) - chance(agora), Math.min(10, cp / 40));
+    if (topo.mate > 0 && topo.mate <= 5 && !(agora.mate > 0)) p = Math.max(p, topo.mate === 1 ? 12 : 6); // tinha mate e deixou passar
+    if (topo.mate > 0 && agora.mate > 0) p = Math.max(p, Math.min(5, 2 * (agora.mate - topo.mate + 1))); // mate mais demorado
+    if (topo.mate < 0 && agora.mate < 0) p = Math.max(p, Math.min(5, 2 * (agora.mate - topo.mate))); // apressou o próprio mate
+    return { perda: p, cp };
   }
 
   // ---------- leitura do tabuleiro ----------
@@ -196,18 +213,24 @@ const Analise = (Chess => {
   function avaliar({ antes, depois, uci, historico = [], livro = false }) {
     const r = joga(antes.fen, uci), m = r.m, eu = m.color, topo = antes.linhas[0], melhorUci = topo.pv[0];
     const acabou = r.c.isCheckmate() ? { mate: 1 } : r.c.isDraw() || r.c.isStalemate() ? { cp: 0, mate: null } : null;
-    const agora = acabou || vira(depois.linhas[0]), igual = melhorUci === uci || r.c.isCheckmate();
-    const perda = igual ? 0 : Math.max(0, chance(topo) - chance(agora));
-    const cl = classe(perda, igual, livro), melhor = joga(antes.fen, melhorUci).m, ultimo = historico.at(-1);
-    const textos = [], temas = [], pq = igual ? [] : motivos(antes.fen, melhorUci, ultimo);
+    const agora = acabou || vira(depois.linhas[0]), igual = melhorUci === uci || r.c.isCheckmate(), forcado = new Chess(antes.fen)._moves({ legal: true }).length === 1;
+    const { perda, cp } = igual ? { perda: 0, cp: 0 } : custo(topo, agora);
+    const cl = forcado ? 'unico' : classe(perda, igual, livro), melhor = joga(antes.fen, melhorUci).m, ultimo = historico.at(-1);
+    const textos = [], temas = [], pq = igual ? [] : motivos(antes.fen, melhorUci, ultimo), M = pt(melhor.san);
     let resposta = '';
 
     if (perda <= 5) {
       const porque = motivos(antes.fen, uci, ultimo);
       if (r.c.isCheckmate()) textos.push('Xeque-mate!');
+      else if (forcado) textos.push('Era o único lance permitido.');
       else if (porque.length) textos.push(`${pt(m.san)} ${junta(porque.slice(0, 2))}.`);
       else textos.push(cl === 'melhor' ? 'Era o lance mais preciso da posição.' : 'Mantém a posição em ordem.');
-      if (cl === 'bom') resposta = `Um pouco mais forte era ${pt(melhor.san)}${pq.length ? `, que ${pq[0]}` : ''}.`;
+      if (!igual) {
+        const jaMate = topo.mate > 0 && agora.mate > 0 && agora.mate >= topo.mate;
+        resposta = jaMate ? `Ainda é mate, só que mais demorado. O mais rápido era ${M}.` : perda > 2 ? `O melhor era ${M}${pq.length ? `, que ${pq[0]}` : ''}.`
+          : cp < 10 ? `Vale o mesmo que ${M}, a primeira escolha do computador.` : `O melhor era ${M}, por pouco (${(cp / 100).toFixed(1).replace('.', ',')}).`;
+        if (cl === 'teoria' && cp < 15) resposta = '';
+      }
     } else {
       const d = !acabou && depois.linhas[0], resp = d && d.pv[0] ? joga(depois.fen, d.pv[0]) : null, base = saldo(new Chess(antes.fen), eu);
       if (r.c.isStalemate()) { textos.push('Afogou o rei: sem lance e sem xeque, a partida empata.'); temas.push('afogamento'); }
@@ -230,7 +253,7 @@ const Analise = (Chess => {
       }
       if (topo.mate > 0 && topo.mate <= 5 && !(agora.mate > 0)) {
         textos.push(topo.mate === 1 ? 'Havia mate na hora!' : `Havia mate em ${topo.mate}.`); temas.push('mate perdido');
-        resposta = topo.mate === 1 ? `O mate era ${pt(melhor.san)}.` : `O caminho começa com ${pt(melhor.san)}.`;
+        resposta = topo.mate === 1 ? `O mate era ${M}.` : `O caminho começa com ${M}.`;
       } else {
         if (!textos.length) {
           const p = principio(antes.fen, m, historico);
@@ -238,11 +261,27 @@ const Analise = (Chess => {
           else if (p) { textos.push(p); temas.push('princípio de abertura'); }
           else textos.push(`Esse lance piora ${perda > 10 ? 'bastante' : 'um pouco'} a sua posição.`);
         }
-        resposta = `Melhor era ${pt(melhor.san)}${pq.length ? `: ${junta(pq.slice(0, 2))}` : ''}.`;
+        resposta = `O melhor era ${M}${pq.length ? `: ${junta(pq.slice(0, 2))}` : ''}.`;
       }
+      if (chance(agora) >= 88) textos.push('Você continua ganhando, mas jogou vantagem fora.');
+      else if (chance(topo) <= 12) textos.push('A posição já era difícil.');
       if (!temas.length) temas.push('posição');
     }
-    return { classe: cl, perda: +perda.toFixed(1), san: m.san, uci, melhor: melhorUci, melhorSan: melhor.san, igual, textos, resposta, temas, etapa: etapa(antes.fen), avaliacao: agora };
+    return { classe: cl, perda: +perda.toFixed(1), cp, san: m.san, uci, melhor: melhorUci, melhorSan: melhor.san, igual, textos, resposta, temas, etapa: etapa(antes.fen), avaliacao: agora, topo: { cp: topo.cp ?? null, mate: topo.mate ?? null }, linha: topo.pv.slice(0, 7) };
+  }
+
+  // Os números lado a lado: como ficou e como ficaria.
+  const conta = v => (!v.topo || v.igual || v.classe === 'unico' || v.cp < 10 ? '' : `Com o seu: ${aval(v.avaliacao)}. Com o melhor: ${aval(v.topo)}.`);
+  // Transforma a linha do motor em passos [{ uci, san, fen, m }].
+  function passos(fen, pv, n = 99) {
+    const c = new Chess(fen), v = [];
+    for (const u of pv.slice(0, n)) { let m; try { m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; } v.push({ uci: u, san: m.san, fen: c.fen(), m }); }
+    return v;
+  }
+  // "12. Cf3 Cc6 13. Bb5"
+  function emTexto(fen, pv, n) {
+    let k = +fen.split(' ')[5], w = fen.split(' ')[1] === 'w';
+    return passos(fen, pv, n).map((p, i) => { const t = (w ? `${k}. ` : i ? '' : `${k}... `) + pt(p.san); if (!w) k++; w = !w; return t; }).join(' ');
   }
 
   // Dica em três degraus: ideia, peça, lance.
@@ -261,6 +300,6 @@ const Analise = (Chess => {
     return { texto: `${pt(m.san)}${pq.length ? ': ' + junta(pq.slice(0, 2)) : ''}.`, seta: [m.from, m.to] };
   }
 
-  return { VALOR, NOME, CLASSES, pt, o, junta, frase, chance, vira, precisao, passaVez, classe, joga, motivos, avaliar, dica, etapa, ganho, alvos };
+  return { VALOR, NOME, CLASSES, pt, o, junta, frase, chance, vira, precisao, passaVez, classe, custo, aval, conta, passos, emTexto, joga, motivos, avaliar, dica, etapa, ganho, alvos };
 })(typeof module !== 'undefined' ? require(process.env.CHESS_JS).Chess : window.Chess);
 if (typeof module !== 'undefined') module.exports = Analise;

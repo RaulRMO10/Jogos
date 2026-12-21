@@ -9,11 +9,12 @@
 </head>
 <body data-tela="jogar">
 <header class="topo">
-  <a class="marca" href="#jogar"><svg viewBox="0 0 40 40" aria-hidden="true"><use href="#p-wn"/></svg><span>Professor Cavalo</span></a>
+  <a class="marca" href="#jogar"><i class="pc pc-wn" aria-hidden="true"></i><span>Professor Cavalo</span></a>
   <nav id="nav" aria-label="Seções">
     <a href="#jogar">Jogar</a><a href="#aberturas">Aberturas</a><a href="#licoes">Lições</a><a href="#erros">Meus erros<b id="nav-erros" hidden></b></a><a href="#historico">Histórico</a>
   </nav>
   <a class="bt-som" href="../index.html">Outros jogos</a>
+  <button type="button" id="troca-tab" class="bt-som"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 4h8v8H4zM12 12h8v8h-8z" fill="currentColor"/></svg><span>Tabuleiro</span></button>
   <button type="button" id="som" class="bt-som" aria-label="Som" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path class="ondas" d="M16 8.500a5 5 0 0 1 0 7M18.500 6a8.500 8.500 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Som</span></button>
 </header>
 
@@ -43,7 +44,6 @@
 <noscript>Ligue o JavaScript para jogar.</noscript>
 
 <script src="lib/chess.js"></script>
-<script src="lib/pecas.js"></script>
 <script src="lib/stockfish.js"></script>
 <script src="aberturas.js"></script>
 <script src="licoes.js"></script>
@@ -52,6 +52,7 @@
 <script src="tabuleiro.js"></script>
 <script src="app.js"></script>
 <script src="jogar.js"></script>
+<script src="revisao.js"></script>
 <script src="estudo.js"></script>
 <script src="historico.js"></script>
 <script>App.iniciar();</script>

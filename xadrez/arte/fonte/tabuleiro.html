@@ -1,0 +1,90 @@
+<!DOCTYPE html><html lang="pt-BR"><meta charset="utf-8"><title>Gerador dos tabuleiros</title><!-- Desenha os dois tabuleiros. Abra no navegador. --><canvas id="c"></canvas>
+<script id="fs" type="x">#version 300 es
+precision highp float;
+uniform int modo; uniform float res; out vec4 cor;
+const float B=.055, PI=3.14159265; // moldura, em fração do campo
+float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float ru(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*ru(p);p=p*2.03+17.;a*=.5;}return s;}
+float aa(float d,float w){return smoothstep(w,-w,d);}
+// ---- madeira ----
+vec3 madeira(vec2 p,vec3 a,vec3 b,float sem,float esc){
+  p+=sem*vec2(3.7,9.1);float cur=fbm(p*vec2(3.,.9))*.55+ru(p*vec2(1.5,.4))*.6;
+  float an=.5+.5*sin((p.x*7.+cur*5.5)*esc);an=pow(an,1.6);
+  float fio=fbm(vec2(p.x*150.,p.y*5.)),poro=smoothstep(.60,.80,ru(vec2(p.x*260.,p.y*16.)));
+  vec3 c=mix(a,b,an*.55+fio*.45);return c*(1.-.16*poro)*(.94+.12*fbm(p*2.));}
+// ---- azulejo ----
+float anel(vec2 q,vec2 c,float r,float w){return abs(length(q-c)-r)-w;}
+float petala(vec2 q,float n,float r,float g){float a=atan(q.y,q.x),k=2.*PI/n;a=mod(a+k*.5,k)-k*.5;vec2 v=length(q)*vec2(cos(a),sin(a));v.x-=r*.5;v.y=abs(v.y);float R=(r*r*.25+g*g)/(2.*g);return length(v+vec2(0,R-g))-R;}
+void casa(vec2 u,vec2 id,out vec3 alb,out float alt){
+  vec2 q=u*2.-1.;bool esc=mod(id.x+id.y,2.)>.5;float w=.018,s=h1(id+3.1);
+  vec2 aq=abs(q);vec2 cc=vec2(1.);
+  if(!esc){ // clara: esmalte branco com flor azul bem de leve
+    alb=vec3(.830,.880,.940);vec3 az=vec3(.640,.755,.885),am=vec3(.93,.87,.70);
+    float d=min(anel(aq,cc,.46,.018),anel(aq,cc,.62,.009));alb=mix(alb,az,aa(d,w)*.62);
+    alb=mix(alb,az,aa(petala(aq-cc,8.,.36,.075),w)*.50);
+    alb=mix(alb,az,aa(petala(q,4.,.66,.13),w)*.34);vec2 q4=mat2(.7071,-.7071,.7071,.7071)*q;alb=mix(alb,az,aa(petala(q4,4.,.50,.10),w)*.30);
+    alb=mix(alb,am,aa(length(q)-.075,w)*.55);
+  }else{ // escura: azul médio, tom sobre tom
+    alb=vec3(.225,.415,.690);vec3 cl=vec3(.310,.505,.770),pr=vec3(.165,.335,.600);
+    float d=min(anel(aq,cc,.46,.020),anel(aq,cc,.62,.010));alb=mix(alb,cl,aa(d,w)*.62);
+    alb=mix(alb,cl,aa(petala(aq-cc,8.,.36,.075),w)*.50);
+    vec2 q4=mat2(.7071,-.7071,.7071,.7071)*q;alb=mix(alb,pr,aa(petala(q4,4.,.74,.15),w)*.40);alb=mix(alb,cl,aa(petala(q,4.,.48,.09),w)*.45);
+  }
+  alb*=.97+.05*s;alb*=1.-.035*fbm(u*7.+id*5.);
+  float e=min(1.-aq.x,1.-aq.y);alt=smoothstep(0.,.085,e)*.0060+.0010*fbm(u*3.+id*9.); // borda arredondada e esmalte ondulado
+  float rej=aa(e-.020,.012);alb=mix(alb,vec3(.60,.66,.74),rej);alt-=rej*.0012;
+}
+void cena(vec2 p,out vec3 alb,out float alt,out float bri){
+  // p: campo de 0 a 1; a moldura vai de -B a 1+B
+  vec2 f=max(-p,p-1.);float m=max(f.x,f.y);
+  if(m<0.){vec2 g=p*8.,id=floor(g),u=fract(g);
+    if(modo==1){casa(u,id,alb,alt);bri=1.;}
+    else{bool esc=mod(id.x+id.y,2.)>.5;float s=h1(id*1.7+2.);vec2 w=(u-.5)*vec2(s>.5?1.:-1.,1.)*.34;
+      alb=esc?madeira(w,vec3(.360,.180,.088),vec3(.262,.122,.060),s*9.,1.):madeira(w,vec3(.790,.590,.360),vec3(.680,.465,.255),s*9.,1.);
+      alb*=.93+.14*h1(id+7.);vec2 q=abs(u*2.-1.);float e=min(1.-q.x,1.-q.y);alt=smoothstep(0.,.022,e)*.0011;alb*=mix(.55,1.,smoothstep(0.,.022,e));bri=.42;}
+    return;}
+  float t=m/B; // 0 por dentro, 1 na borda de fora
+  bool hor=f.y>=f.x;vec2 q=hor?p:p.yx;float lado=hor?step(.5,p.y):2.+step(.5,p.x);
+  if(modo==0){
+    alb=madeira(vec2((t+lado*3.)*.052,q.x*.9),vec3(.205,.082,.040),vec3(.105,.040,.022),lado+1.,1.);bri=.8;
+    alt=.010*smoothstep(1.,.80,t)*smoothstep(-.02,.20,t)+.004;
+    float fi=aa(abs(t-.20)-.045,.02);alb=mix(alb,vec3(.66,.47,.22),fi);alt+=fi*.0007;  // filete claro
+    float qu=abs(abs(f.x)-abs(f.y));if(f.x>0.&&f.y>0.)alb*=mix(.45,1.,smoothstep(0.,.0016,qu)); // meia-esquadria
+    alb*=mix(.4,1.,smoothstep(0.,.07,t));return;}
+  // azulejo: faixa com meias-luas e miolo amarelo, dentro de um friso de cobalto
+  vec3 br=vec3(.905,.935,.968),co=vec3(.016,.085,.330),me=vec3(.225,.415,.690),am=vec3(.930,.560,.060);
+  float cx=fract(q.x*16.+.5)-.5,cy=(t-.5)*.88;vec2 v=vec2(cx,cy);bool canto=f.x>0.&&f.y>0.;if(canto)v=(f/B-.5)*.88;
+  alb=br;float w=.03;
+  if(canto){alb=mix(alb,co,aa(abs(length(v)-.33)-.035,w));alb=mix(alb,me,aa(petala(v,8.,.27,.055),w));alb=mix(alb,am,aa(length(v)-.075,w));}
+  else{vec2 a=vec2(abs(cx)-.5,cy);alb=mix(alb,me,aa(length(a*vec2(1.,1.))-.17,w));alb=mix(alb,co,aa(abs(length(a)-.27)-.035,w));alb=mix(alb,co,aa(petala(v,4.,.30,.07),w));alb=mix(alb,am,aa(length(v)-.065,w));}
+  float fr=max(aa(t-.075,.02),aa(.925-t,.02));alb=mix(alb,co,fr);
+  alt=.0025+.0012*fbm(q*vec2(16.,16.))+.0035*smoothstep(.90,.94,t)*smoothstep(1.,.965,t);
+  float jx=canto?1.:abs(fract(q.x*8.+.5)-.5)*2.;float j=aa(jx-.020,.012)*(1.-fr);alb=mix(alb,vec3(.60,.66,.74),j);alt-=j*.0015;if(canto)alt+=0.;
+  float jc=aa(abs(min(f.x,f.y))/B-.03,.02)*step(-.05*B,min(f.x,f.y));alb=mix(alb,vec3(.60,.66,.74),jc*(1.-fr));bri=1.;
+}
+vec3 pinta(vec2 px){
+  vec2 p=(px/res)*(1.+2.*B)-B;p.y=1.-p.y;vec3 a,x;float h,hx,hy,b,bb;cena(p,a,h,b);float e=.0009;cena(p+vec2(e,0),x,hx,bb);cena(p+vec2(0,e),x,hy,bb);
+  vec3 n=normalize(vec3((h-hx)/e*.55,(h-hy)/e*.55,1.));vec3 l=normalize(vec3(-.55,-.75,1.05)),v=vec3(0,0,1);
+  float d=max(dot(n,l),0.)/l.z;vec3 c=a*(.24+.76*d);
+  vec3 r=reflect(-v,n);float es=pow(max(dot(n,normalize(l+v)),0.),modo==1?60.:26.);c+=vec3(1.,.98,.94)*es*b*(modo==1?.05:.035);
+  // luz de janela larga atravessando o tabuleiro
+  float jan=smoothstep(.55,.0,abs(p.x+p.y*.55-.42+n.x*.9))*smoothstep(1.2,-.1,p.y);c+=vec3(1.,.99,.96)*jan*b*(modo==1?.030:.030);
+  c*=1.035-.10*length(p-vec2(.35,.3));
+  vec2 f=max(-p,p-1.);float m=max(f.x,f.y);if(m<0.){float s=min(min(p.x,p.y),1e3);c*=mix(modo==1?.80:.66,1.,smoothstep(0.,.012,s));} // sombra da moldura
+  return pow(clamp(c,0.,1.),vec3(1./2.2));}
+void main(){vec3 s=vec3(0);for(int i=0;i<3;i++)for(int j=0;j<3;j++)s+=pinta(gl_FragCoord.xy+(vec2(float(i),float(j))-1.)/3.);cor=vec4(s/9.,1);}
+</script>
+<script>
+const T=1332,c=document.getElementById('c');c.width=c.height=T;
+const g=c.getContext('webgl2',{alpha:false,preserveDrawingBuffer:true,antialias:false});
+function sh(t,s){const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);if(!g.getShaderParameter(x,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(x));return x}
+let P;try{P=g.createProgram();g.attachShader(P,sh(g.VERTEX_SHADER,'#version 300 es\nin vec2 a;void main(){gl_Position=vec4(a,0,1);}'));g.attachShader(P,sh(g.FRAGMENT_SHADER,document.getElementById('fs').textContent.trim()));g.linkProgram(P);if(!g.getProgramParameter(P,g.LINK_STATUS))throw Error(g.getProgramInfoLog(P));}catch(e){window.erro=e.message}
+g.useProgram(P);const b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);const la=g.getAttribLocation(P,'a');g.enableVertexAttribArray(la);g.vertexAttribPointer(la,2,g.FLOAT,false,0,0);
+g.uniform1f(g.getUniformLocation(P,'res'),T);g.viewport(0,0,T,T);g.enable(g.SCISSOR_TEST);
+async function tab(m,q){g.uniform1i(g.getUniformLocation(P,'modo'),m);const B=222;for(let y=0;y<T;y+=B)for(let x=0;x<T;x+=B){g.scissor(x,y,B,B);g.drawArrays(g.TRIANGLES,0,3);g.finish()}
+ const o=new OffscreenCanvas(T,T);o.getContext('2d').drawImage(c,0,0);const bl=await o.convertToBlob({type:'image/png'});const u=new Uint8Array(await bl.arrayBuffer());let s='';for(const x of u)s+=String.fromCharCode(x);return btoa(s)}
+</script>
+<script>
+(async () => { c.hidden = true; for (const m of [1, 0]) { const i = new Image(600, 600); i.src = 'data:image/png;base64,' + (await tab(m, 1)); i.alt = m ? 'azulejo' : 'madeira'; document.body.append(i); } })();
+</script>

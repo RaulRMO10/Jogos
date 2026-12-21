@@ -8,7 +8,7 @@ const MARCA = { melhor: '#17804d', jogado: '#b84e00', dica: '#1d4f9c', dele: '#8
 // ---------- dados no navegador ----------
 const Dados = {
   CHAVE: 'professor-cavalo.v1',
-  d: { nivel: 2, modo: 'ensinar', cor: 'w', som: true, jogos: [], erros: [], linhas: {}, licoes: {}, emCurso: null },
+  d: { nivel: 2, modo: 'ensinar', cor: 'w', som: true, tabuleiro: 'azulejo', jogos: [], erros: [], linhas: {}, licoes: {}, emCurso: null },
   ler() { try { Object.assign(this.d, JSON.parse(localStorage.getItem(this.CHAVE)) || {}); } catch { /* começa do zero */ } },
   gravar() {
     // Guarda todas as partidas, mas o lance a lance só das 60 mais recentes, para não encher o navegador.
@@ -49,12 +49,12 @@ const Livro = {
 
 // ---------- sons curtos feitos na hora ----------
 const Som = {
-  toca(notas) {
+  toca(notas, atraso = 0) {
     if (!Dados.d.som) return;
     try {
       this.c ||= new AudioContext();
       if (this.c.state === 'suspended') this.c.resume();
-      let t = this.c.currentTime;
+      let t = this.c.currentTime + atraso;
       for (const [f, dur, tipo = 'sine', vol = 0.12] of notas) {
         const o = this.c.createOscillator(), g = this.c.createGain();
         o.type = tipo; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
@@ -62,7 +62,29 @@ const Som = {
       }
     } catch { /* sem áudio */ }
   },
-  lance(m) { this.toca(m.san.includes('#') ? [[523, 0.12], [659, 0.12], [784, 0.3]] : m.san.includes('+') ? [[620, 0.09, 'triangle'], [820, 0.12, 'triangle']] : m.captured ? [[180, 0.07, 'square', 0.06], [130, 0.1, 'triangle', 0.2]] : [[260, 0.06, 'triangle', 0.2]]); },
+  // Madeira na mesa: um estalo de ruído filtrado com um baque grave por baixo.
+  toc(quando, forca = 1, grave = 170) {
+    const c = this.c, n = Math.round(c.sampleRate * 0.05);
+    if (!this.ruido) { this.ruido = c.createBuffer(1, n, c.sampleRate); const d = this.ruido.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.16)); }
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), o = c.createOscillator(), h = c.createGain();
+    s.buffer = this.ruido; f.type = 'bandpass'; f.frequency.value = 1500 + Math.random() * 300; f.Q.value = 1.1; g.gain.value = 0.42 * forca;
+    s.connect(f).connect(g).connect(c.destination); s.start(quando);
+    o.frequency.setValueAtTime(grave * 1.5, quando); o.frequency.exponentialRampToValueAtTime(grave, quando + 0.03); h.gain.setValueAtTime(0.26 * forca, quando); h.gain.exponentialRampToValueAtTime(0.001, quando + 0.09);
+    o.connect(h).connect(c.destination); o.start(quando); o.stop(quando + 0.1);
+  },
+  // O som sai quando a peça encosta na casa, e não quando ela parte.
+  lance(m) {
+    if (!Dados.d.som) return;
+    try {
+      this.c ||= new AudioContext();
+      if (this.c.state === 'suspended') this.c.resume();
+      const t = this.c.currentTime + App.tab.chegada(m.from, m.to);
+      this.toc(t, m.captured ? 1.15 : 0.9, m.captured ? 130 : 175);
+      if (m.captured) this.toc(t + 0.055, 0.55, 210);
+      if (/^O-O/.test(m.san)) this.toc(t + 0.13, 0.8, 165);
+      if (/[+#]/.test(m.san)) this.toca(m.san.includes('#') ? [[523, 0.14], [659, 0.14], [784, 0.34]] : [[700, 0.09, 'triangle', 0.09], [930, 0.13, 'triangle', 0.09]], t - this.c.currentTime + 0.06);
+    } catch { /* sem áudio */ }
+  },
   certo() { this.toca([[587, 0.1], [880, 0.18]]); },
   errado() { this.toca([[220, 0.14, 'triangle'], [175, 0.2, 'triangle']]); },
 };
@@ -106,13 +128,20 @@ const App = {
     this.tab = new Tabuleiro($('#tab'), uci => this.atual?.aoJogar?.(uci));
     this.tab.mostrar(new Chess().fen(), { quem: null });
     Motor.aoFalhar = () => this.falar('O motor de análise não abriu neste navegador. Tente no Chrome ou no Edge.', { humor: 'alerta' });
-    this.som(); this.contaErros();
+    this.som(); this.contaErros(); this.tabuleiro();
+    $('#troca-tab').onclick = () => { this.tabuleiro(Dados.d.tabuleiro === 'madeira' ? 'azulejo' : 'madeira'); const o = $(`[name=tabuleiro][value=${Dados.d.tabuleiro}]`); if (o) o.checked = true; };
     $('#som').onclick = () => { Dados.d.som = !Dados.d.som; Dados.gravar(); this.som(); Som.certo(); };
     addEventListener('hashchange', () => this.ir());
     addEventListener('keydown', e => { if (!e.target.closest('input,textarea,select,dialog,.tb-casas') && !e.ctrlKey && !e.altKey && !e.metaKey) this.atual?.tecla?.(e); });
     addEventListener('pagehide', () => Jogar.guardar());
     this.ir();
     setTimeout(() => Motor.ligar(), 300);
+  },
+  tabuleiro(qual) {
+    if (qual) { Dados.d.tabuleiro = qual; Dados.gravar(); }
+    const m = Dados.d.tabuleiro === 'madeira';
+    document.body.dataset.tabuleiro = m ? 'madeira' : 'azulejo';
+    $('#troca-tab').setAttribute('aria-label', `Tabuleiro: ${m ? 'madeira. Trocar para azulejo' : 'azulejo. Trocar para madeira'}`); $('#troca-tab').title = m ? 'Trocar para azulejo' : 'Trocar para madeira';
   },
   som() { $('#som').setAttribute('aria-pressed', Dados.d.som); },
   ir(hash) {
@@ -140,17 +169,17 @@ const App = {
   selo: c => { const k = Analise.CLASSES[c]; return `<b class="selo" style="--c:${k.cor}"><i>${k.sinal}</i>${k.nome}</b> `; },
   botoes(el, v) { if (el) el.replaceChildren(...v.filter(Boolean).map(b => { const x = document.createElement('button'); x.type = 'button'; x.className = 'bt' + (b.principal ? ' forte' : ''); x.textContent = b.t; if (b.rotulo) x.setAttribute('aria-label', b.rotulo); x.disabled = !!b.off; x.onclick = b.f; if (b.id) x.id = b.id; return x; })); },
   acoes(v) { this.botoes($('#acoes'), v); },
-  // Barra lateral: chance de vitória das brancas.
-  barra(aval, vez, rotulo) {
+  // Barra lateral: chance de vitória das brancas. O número é sempre do ponto de vista de quem usa ("eu").
+  barra(aval, vez, eu = this.tab.cor) {
     const b = $('#barra');
     b.classList.toggle('apagada', !aval);
     if (!aval) return;
     const a = vez === 'w' ? aval : Analise.vira(aval), c = Analise.chance(a);
     b.classList.toggle('virada', this.tab.cor === 'b');
     b.firstElementChild.style.height = c + '%';
-    const t = rotulo || (a.mate != null ? 'M' + Math.abs(a.mate) : (a.cp > 0 ? '+' : '') + (a.cp / 100).toFixed(1).replace('.', ','));
+    const m = eu === 'w' ? a : Analise.vira(a), t = m.mate != null ? (m.mate < 0 ? '−' : '') + 'M' + Math.abs(m.mate) : Analise.aval(m);
     b.lastElementChild.textContent = t; b.classList.toggle('pretas', c < 50);
-    b.setAttribute('aria-label', `Avaliação: ${t}. Chance das brancas: ${Math.round(c)}%`);
+    b.setAttribute('aria-label', `Avaliação para você: ${t}. Chance das brancas: ${Math.round(c)}%`);
   },
   // Faixas com nome e peças capturadas, em cima e embaixo do tabuleiro.
   jogadores(nomes, fen) {
@@ -158,13 +187,13 @@ const App = {
     if (nomes && fen) { const ini = { p: 8, n: 2, b: 2, r: 2, q: 1 }; for (const c of 'wb') for (const t in ini) { const n = fen.split(' ')[0].split(c === 'w' ? t.toUpperCase() : t).length - 1; cont[c + t] = Math.max(0, ini[t] - n); dif += (c === 'w' ? 1 : -1) * n * Analise.VALOR[t]; } }
     for (const [id, cor] of [['#jog-cima', outraCor(this.tab?.cor || 'w')], ['#jog-baixo', this.tab?.cor || 'w']]) {
       const vant = cor === 'w' ? dif : -dif;
-      $(id).innerHTML = nomes ? `<span class="bolinha ${cor}"></span><b>${esc(nomes[cor])}</b><span class="capt">${'qrbnp'.split('').map(t => `<svg viewBox="0 0 40 40" aria-hidden="true"><use href="#p-${outraCor(cor)}${t}"/></svg>`.repeat(cont[outraCor(cor) + t] || 0)).join('')}${vant > 0 ? `<em>+${vant}</em>` : ''}</span>` : '';
+      $(id).innerHTML = nomes ? `<span class="bolinha ${cor}"></span><b>${esc(nomes[cor])}</b><span class="capt">${'qrbnp'.split('').map(t => { const n = cont[outraCor(cor) + t]; return n ? `<span>${peca(outraCor(cor) + t).repeat(n)}</span>` : ''; }).join('')}${vant > 0 ? `<em>+${vant}</em>` : ''}</span>` : '';
     }
   },
   // Lista de lances em duas colunas. itens: [{ san, classe }]
   lista(itens, atual, primeiraCor = 'w', num = 1) {
     if (!itens.length) return '';
-    const cel = (l, i) => `<button type="button" data-i="${i}" ${i === atual ? 'aria-current="true"' : ''} ${l.classe ? `style="--c:${Analise.CLASSES[l.classe].cor}" title="${Analise.CLASSES[l.classe].nome}"` : ''}>${Analise.pt(l.san)}${l.classe && !['melhor', 'otimo', 'bom', 'teoria'].includes(l.classe) ? `<i>${Analise.CLASSES[l.classe].sinal}</i>` : ''}</button>`;
+    const cel = (l, i) => `<button type="button" data-i="${i}" ${i === atual ? 'aria-current="true"' : ''} ${l.classe ? `style="--c:${Analise.CLASSES[l.classe].cor}" title="${Analise.CLASSES[l.classe].nome}"` : ''}>${Analise.pt(l.san)}${l.classe && ['imprecisao', 'erro', 'grave'].includes(l.classe) ? `<i>${Analise.CLASSES[l.classe].sinal}</i>` : ''}</button>`;
     let h = '', i = 0;
     if (primeiraCor === 'b') { h += `<li><span>${num++}</span><u>…</u>${cel(itens[0], 0)}</li>`; i = 1; }
     for (; i < itens.length; i += 2) h += `<li><span>${num++}</span>${cel(itens[i], i)}${itens[i + 1] ? cel(itens[i + 1], i + 1) : ''}</li>`;

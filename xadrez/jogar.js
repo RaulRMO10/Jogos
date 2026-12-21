@@ -1,4 +1,4 @@
-// Partida contra o computador com o professor do lado, e a revisão de partidas já jogadas.
+// Partida contra o computador com o professor do lado. A revisão fica em revisao.js.
 const MODOS = {
   ensinar: { nome: 'Ensinar', texto: 'Para a partida quando você erra, explica o problema e deixa tentar de novo.' },
   comentar: { nome: 'Só comentar', texto: 'Comenta cada lance, mas o jogo segue.' },
@@ -8,28 +8,35 @@ const RUINS = ['imprecisao', 'erro', 'grave'];
 const enxuto = m => ({ from: m.from, to: m.to, piece: m.piece, color: m.color, san: m.san, ...(m.captured && { captured: m.captured }) });
 
 // Julga o lance i de uma lista [{ antes, depois, uci, m }]. O resultado fica guardado no próprio lance.
-async function julgar(lances, i, ms = 1000) {
+async function julgar(lances, i, ms = 800, serve) {
   const l = lances[i], hist = lances.slice(0, i).map(x => x.m);
   if (l.v) return l.v;
-  const c = new Chess(l.depois), a = Motor.analisar(l.antes, { ms }), d = c.isGameOver() ? { linhas: [] } : Motor.analisar(l.depois, { ms });
+  const c = new Chess(l.depois), a = Motor.analisar(l.antes, { ms, serve }), d = c.isGameOver() ? { linhas: [] } : Motor.analisar(l.depois, { ms, serve });
   const antes = await a, depois = Array.isArray(await d) ? await d : (await d)?.linhas;
   if (!antes?.length || !depois || (!depois.length && !c.isGameOver())) return null;
   return (l.v = Analise.avaliar({ antes: { fen: l.antes, linhas: antes }, depois: { fen: l.depois, linhas: depois }, uci: l.uci, historico: hist, livro: !!Livro.acha(l.antes, l.uci) }));
 }
+// Os textos falam com quem fez o lance ("seu bispo"). Quando o lance é do adversário, viram "o bispo".
+const doOutro = t => t.replace(/você acaba/g, 'ele acaba').replace(/você entrega/g, 'ele entrega').replace(/\bVocê podia\b/g, 'Ele podia').replace(/\bVocê continua\b/g, 'Ele continua').replace(/\bvocê estava\b/g, 'ele estava').replace(/para você/g, 'para ele').replace(/\bVocê mexeu\b/g, 'Ele mexeu').replace(/\b([Ss])eu (?=peão|cavalo|bispo|rei)/g, (_, s) => (s === 'S' ? 'O ' : 'o ')).replace(/\b([Ss])ua (?=torre|dama)/g, (_, s) => (s === 'S' ? 'A ' : 'a ')).replace(/a sua posição/, 'a posição dele');
+// Avaliação guardada em poucos caracteres: 35 (centésimos de peão) ou "m3" (mate em 3), de quem fez o lance.
+const cod = a => (a.mate != null ? 'm' + a.mate : a.cp);
+const decod = x => (typeof x === 'string' ? { mate: +x.slice(1), cp: null } : { cp: x, mate: null });
 // Resumo de uma partida julgada, pronto para o histórico.
 function resumir(lances, cor, primeiras = {}) {
   const lado = c => {
     const v = lances.map((l, i) => (l.m.color === c && !l.pre ? (c === cor && primeiras[i]?.antes === l.antes ? primeiras[i].v : l.v) : null)).filter(Boolean), cont = {};
     v.forEach(x => (cont[x.classe] = (cont[x.classe] || 0) + 1));
-    return { precisao: Analise.precisao(v.map(x => x.perda)), cont, v };
+    // Livro e lance forçado não são mérito de ninguém: ficam fora da precisão e da conta dos melhores.
+    const seus = v.filter(x => !['teoria', 'unico'].includes(x.classe));
+    return { precisao: Analise.precisao(seus.map(x => x.perda)), iguais: seus.filter(x => x.igual).length, contaveis: seus.length, media: seus.length ? +(seus.reduce((a, x) => a + Math.min(1000, x.cp || 0), 0) / seus.length / 100).toFixed(2) : null, cont, v };
   };
   const eu = lado(cor), ele = lado(outraCor(cor)), temas = {};
   eu.v.filter(x => RUINS.includes(x.classe)).forEach(x => x.temas.forEach(t => (temas[t] = (temas[t] || 0) + 1)));
   const det = lances.map((l, i) => {
     const v = l.v, a = v && (l.m.color === 'w' ? v.avaliacao : Analise.vira(v.avaliacao)), pr = primeiras[i];
-    return { u: l.uci, s: l.san, ...(v && { c: v.classe, p: v.perda, w: Math.round(Analise.chance(a)), t: v.textos.join(' '), ...(!v.igual && { b: v.melhor, bs: v.melhorSan, r: v.resposta }) }), ...(pr && pr.antes === l.antes && pr.san !== l.san && pr.v && { q: pr.san }) };
+    return { u: l.uci, s: l.san, ...(v && { c: v.classe, p: v.perda, w: Math.round(Analise.chance(a)), x: cod(v.avaliacao), t: v.textos.join(' '), ...(!v.igual && { b: v.melhor, bs: v.melhorSan, r: v.resposta, ...(v.topo && { y: cod(v.topo), z: v.cp }) }) }), ...(pr && pr.antes === l.antes && pr.san !== l.san && pr.v && { q: pr.san }) };
   });
-  return { precisao: eu.precisao, precisaoDele: ele.precisao, cont: eu.cont, contDele: ele.cont, temas, det };
+  return { precisao: eu.precisao, precisaoDele: ele.precisao, iguais: eu.iguais, contaveis: eu.contaveis, media: eu.media, iguaisDele: ele.iguais, contaveisDele: ele.contaveis, cont: eu.cont, contDele: ele.cont, temas, det };
 }
 
 const Jogar = {
@@ -65,12 +72,13 @@ const Jogar = {
     App.tab.girar(extra?.cor || (d.cor === 'b' ? 'b' : 'w')); App.tab.mostrar(fen, { quem: null }); App.barra(null); App.jogadores();
     App.falar(extra ? extra.texto : TOQUES[Math.floor(Math.random() * TOQUES.length)], { humor: 'feliz' });
     const placar = NIVEIS.map((_, i) => { const v = d.jogos.filter(j => j.nivel === i + 1); return { v: v.filter(j => j.res === 'v').length, n: v.length }; });
-    const segm = (nome, rot, itens, atual) => `<fieldset class="segm linha-f"><legend>${rot}</legend><div>${itens.map(([v, t]) => `<label><input type="radio" name="${nome}" value="${v}" ${v === atual ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`;
+    const segm = (nome, rot, itens, atual, cls = '') => `<fieldset class="segm linha-f ${cls}"><legend>${rot}</legend><div>${itens.map(([v, t]) => `<label><input type="radio" name="${nome}" value="${v}" ${v === atual ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`;
     const c = App.corpo(`<fieldset class="niveis"><legend>${extra ? 'Jogar desta posição contra' : 'Escolha o adversário'}</legend><div>${NIVEIS.map((n, i) => `<label><input type="radio" name="nivel" value="${i + 1}" ${i + 1 === d.nivel ? 'checked' : ''}><b>${i + 1}</b><span>${n.nome}</span></label>`).join('')}</div></fieldset><p class="sobre" id="sobre-nivel"></p>
-      ${extra ? '' : segm('cor', 'Suas peças', [['w', 'Brancas'], ['b', 'Pretas'], ['s', 'Sorteio']], d.cor)}${segm('modo', 'Professor', Object.entries(MODOS).map(([k, m]) => [k, m.nome]), d.modo)}<p class="sobre" id="sobre-modo"></p>`);
+      ${extra ? '' : segm('cor', 'Suas peças', [['w', 'Brancas'], ['b', 'Pretas'], ['s', 'Sorteio']], d.cor)}${segm('modo', 'Professor', Object.entries(MODOS).map(([k, m]) => [k, m.nome]), d.modo)}<p class="sobre" id="sobre-modo"></p>
+      ${segm('tabuleiro', 'Tabuleiro', [['azulejo', 'Azulejo'], ['madeira', 'Madeira']], d.tabuleiro, 'so-cel')}`);
     const conta = () => { const q = placar[d.nivel - 1]; $('#sobre-nivel').textContent = NIVEIS[d.nivel - 1].texto + (q.n ? ` Você ganhou ${q.v} de ${q.n}.` : ''); $('#sobre-modo').textContent = MODOS[d.modo].texto; };
     conta();
-    c.onchange = e => { const t = e.target; d[t.name] = t.name === 'nivel' ? +t.value : t.value; Dados.gravar(); conta(); if (t.name === 'cor' && t.value !== 's') App.tab.girar(t.value); };
+    c.onchange = e => { const t = e.target; d[t.name] = t.name === 'nivel' ? +t.value : t.value; Dados.gravar(); conta(); if (t.name === 'tabuleiro') App.tabuleiro(); if (t.name === 'cor' && t.value !== 's') App.tab.girar(t.value); };
     App.acoes([{ t: 'Começar partida', principal: true, id: 'comecar', f: () => this.comecar({ ...(extra || {}), nivel: d.nivel, modo: d.modo, cor: extra?.cor || (d.cor === 's' ? 'wb'[Math.floor(Math.random() * 2)] : d.cor) }) }]);
   },
   comecar({ nivel, modo, cor, fenIni, anteriores = [] }) {
@@ -131,7 +139,7 @@ const Jogar = {
     App.tab.mostrar(l.depois, { quem: null, ultimo: [l.m.from, l.m.to] });
     document.querySelectorAll('#corpo [data-i]').forEach(b => b.toggleAttribute('aria-current', +b.dataset.i === i));
     this.olhando = i;
-    if (l.v && p.modo !== 'silencioso' && !l.pre) App.falar({ selo: l.v.classe, texto: [...l.v.textos, l.v.resposta].join(' ') });
+    if (l.v && p.modo !== 'silencioso' && !l.pre) { App.falar([{ selo: l.v.classe, texto: l.v.textos.join(' ') }, l.v.resposta, { texto: Analise.conta(l.v), fraco: true }].filter(x => x?.texto !== '')); if (!l.v.igual) App.tab.setas([{ de: l.v.melhor.slice(0, 2), para: l.v.melhor.slice(2, 4), cor: MARCA.melhor }]); }
     App.acoes([{ t: 'Voltar para a partida', principal: true, f: () => { this.olhando = null; this.desenha(); this.conversa(); } }]);
   },
   tecla(e) {
@@ -144,20 +152,20 @@ const Jogar = {
   conversa() {
     const { meu, dele, aviso, chance, dica } = this.fala, p = this.p, v = [];
     if (aviso) v.push(aviso);
-    if (meu) v.push({ selo: meu.classe, texto: meu.dito });
+    if (meu) { v.push({ selo: meu.classe, texto: meu.dito }); const c = Analise.conta(meu); if (c) v.push({ texto: c, fraco: true }); }
     if (dele) v.push({ texto: dele, fraco: !!meu });
     if (chance) v.push('Esse lance dele abriu uma chance. Procure.');
     if (dica) v.push('Dica: ' + dica);
     if (this.j.inCheck() && this.j.turn() === p.cor && p.modo !== 'silencioso') v.push('Você está em xeque.');
-    if (v.length) App.falar(v, { humor: dica ? 'pensa' : meu ? (RUINS.includes(meu.classe) ? 'alerta' : ['melhor', 'otimo', 'teoria'].includes(meu.classe) ? 'feliz' : 'normal') : 'normal' });
+    if (v.length) App.falar(v, { humor: dica ? 'pensa' : meu ? (RUINS.includes(meu.classe) ? 'alerta' : ['melhor', 'teoria'].includes(meu.classe) ? 'feliz' : 'normal') : 'normal' });
   },
   async vez() {
     const p = this.p, f = (this.ficha = {}), fen = this.j.fen();
     this.grau = 0; this.fala.dica = null; this.olhando = null;
     if (this.j.isGameOver()) return this.terminar();
     this.rodape(); this.conversa();
-    const an = Motor.analisar(fen);
-    an.then(l => { if (l && f === this.ficha && p.modo !== 'silencioso' && App.atual === this) App.barra(l[0], this.j.turn()); });
+    const an = Motor.analisar(fen, { ms: this.j.turn() === p.cor ? 1000 : 800 });
+    an.then(l => { if (l && f === this.ficha && p.modo !== 'silencioso' && App.atual === this) App.barra(l[0], this.j.turn(), p.cor); });
     if (this.j.turn() === p.cor) {
       this.t0 = performance.now();
       const i = p.lances.length - 1;
@@ -166,14 +174,14 @@ const Jogar = {
       return;
     }
     this.t0 = 0;
-    const espera = new Promise(r => setTimeout(r, 550));
+    const espera = new Promise(r => setTimeout(r, 480));
     const n = NIVEIS[p.nivel - 1], livro = p.lances.length < 16 && Math.random() < n.livro ? Livro.sorteia(fen) : null;
     const uci = livro || (await Motor.jogar(fen, p.nivel));
     await espera;
     if (f !== this.ficha || !uci) return;
     const l = this.registra(uci), txt = livro && Livro.acha(fen, uci)?.texto, pq = Analise.motivos(l.antes, uci, p.lances.at(-2)?.m);
     Som.lance(l.m);
-    if (p.modo !== 'silencioso') this.fala = { meu: this.fala.meu, dele: `Ele jogou ${Analise.pt(l.san)}: ${txt || (pq.length ? Analise.junta(pq.slice(0, 2)) + '.' : 'sem ameaça imediata.')}` };
+    if (p.modo !== 'silencioso') this.fala = { meu: this.fala.meu, dele: `Ele jogou ${Analise.pt(l.san)}: ${txt || (pq.length ? doOutro(Analise.junta(pq.slice(0, 2))) + '.' : 'sem ameaça imediata.')}` };
     this.guardar();
     if (App.atual !== this) return;
     this.desenha(); this.vez();
@@ -211,13 +219,13 @@ const Jogar = {
     const desfaz = () => { this.j.undo(); this.p.lances.pop(); };
     this.desenha(); App.acoes([]);
     App.tab.marcar({ [l.m.to]: v.classe });
-    if (v.avaliacao) App.barra(v.avaliacao, this.p.cor);
+    if (v.avaliacao) App.barra(v.avaliacao, this.p.cor, this.p.cor);
     const seguir = { t: 'Seguir assim', id: 'seguir', f: () => { libera(); this.fala = { meu: v }; this.desenha(); this.vez(); } };
     const denovo = { t: 'Tentar de novo', id: 'denovo', principal: true, f: () => { desfaz(); libera(); this.fala = { aviso: 'Tente outra ideia. ' + v.textos.join(' ') }; this.desenha(); this.vez(); } };
     fala({ selo: v.classe, texto: `${Analise.pt(v.san)}. ${v.textos.join(' ')}` }, [denovo, { t: 'Ver resposta', id: 'resposta', f: () => {
       const { from, to } = Analise.joga(l.antes, v.melhor).m;
       App.tab.mostrar(l.antes, { quem: null }); App.tab.setas([{ de: l.m.from, para: l.m.to, cor: MARCA.jogado }, { de: from, para: to, cor: MARCA.melhor }]);
-      fala({ texto: v.resposta }, [{ t: `Jogar ${Analise.pt(v.melhorSan)}`, id: 'jogar-melhor', principal: true, f: () => { desfaz(); libera(); this.p.ajudas++; this.desenha(); this.aoJogar(v.melhor); } }, seguir]);
+      fala([v.resposta, { texto: `${Analise.conta(v)} A ideia segue com ${Analise.emTexto(l.antes, v.linha || [v.melhor], 5)}.`.trim(), fraco: true }], [{ t: `Jogar ${Analise.pt(v.melhorSan)}`, id: 'jogar-melhor', principal: true, f: () => { desfaz(); libera(); this.p.ajudas++; this.desenha(); this.aoJogar(v.melhor); } }, seguir]);
     } }, seguir]);
   },
   async dica() {
@@ -275,12 +283,13 @@ const Jogar = {
     App.tab.mostrar(this.j.fen(), { quem: null, ultimo: u && [u.m.from, u.m.to] });
     App.jogadores({ [p.cor]: 'Você', [outraCor(p.cor)]: `${NIVEIS[p.nivel - 1].nome}, nível ${p.nivel}` }, this.j.fen());
     const ruins = (r.cont.erro || 0) + (r.cont.grave || 0);
-    App.falar([{ v: 'Vitória!', d: 'Não foi dessa vez.', e: 'Empate.' }[r.res] + ` ${r.motivo}.`, oQueTreinar(r.temas) || (ruins ? 'Reveja os erros: é ali que se aprende.' : 'Partida limpa, sem erro feio.')], { humor: r.res === 'v' ? 'feliz' : 'normal' });
-    App.corpo(`<h1>${{ v: 'Você ganhou', d: 'Você perdeu', e: 'Empate' }[r.res]}</h1>${numeros(r)}${contagem(r)}`);
+    App.falar([{ v: 'Vitória!', d: 'Não foi dessa vez.', e: 'Empate.' }[r.res] + ` ${r.motivo}.`, r.contaveis ? `Dos seus ${r.contaveis} lances que valem nota, ${r.iguais || 'nenhum'} ${r.iguais > 1 ? 'foram' : 'foi'} o melhor da posição.` : '', oQueTreinar(r.temas) || (ruins ? 'Reveja os erros: é ali que se aprende.' : 'Partida limpa, sem erro feio.')], { humor: r.res === 'v' ? 'feliz' : 'normal' });
+    App.corpo(`<h1>${{ v: 'Você ganhou', d: 'Você perdeu', e: 'Empate' }[r.res]}</h1>${numeros(r)}${momentos(r)}${contagem(r)}`)
+      .onclick = e => { const b = e.target.closest('[data-momento]'); if (b) App.ir(`revisao/${r.id}/${b.dataset.momento}`); };
     const sobe = r.res === 'v' && p.nivel < NIVEIS.length, cfg = { modo: p.modo, cor: d.cor === 's' ? 'wb'[Math.floor(Math.random() * 2)] : p.cor };
     App.acoes([
       sobe && { t: `Subir para o nível ${p.nivel + 1}`, id: 'subir', principal: true, f: () => { d.nivel = p.nivel + 1; Dados.gravar(); this.comecar({ ...cfg, nivel: p.nivel + 1 }); } },
-      { t: 'Rever a partida', id: 'rever', principal: !sobe, f: () => App.ir('revisao/' + r.id) },
+      { t: 'Rever e explorar', id: 'rever', principal: !sobe, f: () => App.ir('revisao/' + r.id) },
       { t: 'Revanche', id: 'revanche', f: () => this.comecar({ ...cfg, nivel: p.nivel }) },
       { t: 'Mudar opções', id: 'opcoes', f: () => this.montar() },
     ]);
@@ -296,69 +305,12 @@ const LICAO_DO_TEMA = {
 };
 const GRAVIDADE = Object.keys(LICAO_DO_TEMA);
 const oQueTreinar = temas => { const t = Object.entries(temas || {}).filter(([k]) => LICAO_DO_TEMA[k]).sort((a, b) => b[1] - a[1] || GRAVIDADE.indexOf(a[0]) - GRAVIDADE.indexOf(b[0]))[0]; return t ? LICAO_DO_TEMA[t[0]] : ''; };
-const numeros = r => `<dl class="numeros"><div><dt>Sua precisão</dt><dd>${r.precisao ?? '–'}<small>%</small></dd></div>${r.precisaoDele != null ? `<div><dt>Precisão dele</dt><dd>${r.precisaoDele}<small>%</small></dd></div>` : ''}${r.tempo ? `<div><dt>Seu tempo</dt><dd>${tempoTxt(r.tempo)}</dd></div>` : ''}<div><dt>Lances</dt><dd>${r.lances}</dd></div></dl>`;
-const contagem = r => `<table class="contagem"><thead><tr><th scope="col">Qualidade</th><th scope="col">Você</th><th scope="col">Ele</th></tr></thead><tbody>${Object.entries(Analise.CLASSES).map(([k, c]) => `<tr><th scope="row"><b class="selo" style="--c:${c.cor}"><i>${c.sinal}</i>${c.nome}</b></th><td>${r.cont[k] || 0}</td><td>${r.contDele?.[k] || 0}</td></tr>`).join('')}</tbody></table>`;
-
-// ---------- revisão ----------
-const Revisao = {
-  entrar(id) {
-    const r = (this.r = Dados.d.jogos.find(j => String(j.id) === id));
-    if (!r?.det) { App.ir('historico'); return; }
-    this.i = r.det.length - 1;
-    const c = new Chess(r.fenIni); this.fens = [c.fen()]; this.ms = [];
-    for (const l of r.det) { this.ms.push(c.move({ from: l.u.slice(0, 2), to: l.u.slice(2, 4), promotion: l.u[4] })); this.fens.push(c.fen()); }
-    App.tab.girar(r.cor);
-    const ini = r.fenIni.split(' ');
-    const el = App.corpo(`<h1>${esc(r.abertura || 'Partida')}</h1><p class="sub">${new Date(r.data).toLocaleDateString('pt-BR')} · ${{ v: 'Vitória', d: 'Derrota', e: 'Empate' }[r.res]} · ${esc(r.motivo)}</p>
-      <figure class="graf-chance"><figcaption>Sua chance de ganhar, lance a lance</figcaption><div id="graf"></div></figure>
-      ${App.lista(r.det.map(l => ({ san: l.s, classe: l.c })), this.i, ini[1], +ini[5])}${numeros(r)}${contagem(r)}`);
-    el.onclick = e => { const b = e.target.closest('[data-i]'); if (b) this.vai(+b.dataset.i); };
-    this.grafico();
-    const g = oQueTreinar(r.temas), treino = g && 'No geral: ' + g.charAt(0).toLowerCase() + g.slice(1);
-    this.vai(this.primeiroErro(-1) ?? this.i, treino);
-  },
-  meu(i) { return this.ms[i].color === this.r.cor; },
-  primeiroErro(de) { for (let i = de + 1; i < this.r.det.length; i++) if (this.meu(i) && ['erro', 'grave'].includes(this.r.det[i].c)) return i; return null; },
-  vai(i, extra) {
-    if (i < -1 || i >= this.r.det.length) return;
-    this.i = i;
-    const l = this.r.det[i], m = this.ms[i], ruim = l && RUINS.includes(l.c);
-    App.tab.mostrar(this.fens[i + 1], { quem: null, ultimo: m && [m.from, m.to] });
-    App.jogadores({ [this.r.cor]: 'Você', [outraCor(this.r.cor)]: this.r.nivel ? `${NIVEIS[this.r.nivel - 1].nome}, nível ${this.r.nivel}` : this.r.rival || 'Adversário' }, this.fens[i + 1]);
-    if (l?.b && RUINS.concat('bom').includes(l.c)) App.tab.setas([{ de: l.b.slice(0, 2), para: l.b.slice(2, 4), cor: MARCA.melhor }]);
-    if (ruim) App.tab.marcar({ [m.to]: l.c });
-    const n = l && (m.color === 'w' ? this.fens[i].split(' ')[5] + '. ' : this.fens[i].split(' ')[5] + '... ');
-    App.falar(l ? [{ selo: l.c, texto: l.c ? `${n}${Analise.pt(l.s)}. ${this.meu(i) || !ruim ? l.t : this.doOutro(l.t)}` : `${n}${Analise.pt(l.s)}` }, l.r && ruim && l.r, l.q && `Na partida, a sua primeira ideia foi ${Analise.pt(l.q)}.`, extra] : 'Posição inicial.', { humor: ruim && this.meu(i) ? 'alerta' : 'normal' });
-    document.querySelectorAll('#corpo .lances [data-i]').forEach(b => b.toggleAttribute('aria-current', +b.dataset.i === i));
-    const lista = $('#corpo .lances'), a = $('[aria-current]', lista); if (a) lista.scrollTop = a.offsetTop - lista.offsetTop - lista.clientHeight / 2;
-    this.cursor(); if (l && l.w != null) App.barra({ cp: this.cpDe(l.w), mate: null }, 'w', (this.r.cor === 'w' ? l.w : 100 - l.w) + '%'); else App.barra(null);
-    const prox = this.primeiroErro(i);
-    App.acoes([{ t: '◀', rotulo: 'Lance anterior', id: 'ant', off: i < 0, f: () => this.vai(this.i - 1) }, { t: '▶', rotulo: 'Próximo lance', id: 'prox', off: i >= this.r.det.length - 1, f: () => this.vai(this.i + 1) },
-      { t: 'Próximo erro', id: 'prox-erro', principal: true, off: prox == null, f: () => this.vai(prox) }, { t: 'Jogar daqui', id: 'daqui', off: new Chess(this.fens[i + 1]).isGameOver(), f: () => this.daqui() }]);
-  },
-  // O texto foi escrito para quem jogou o lance; aqui o lance é do adversário.
-  doOutro: t => t.replace(/você acaba/g, 'ele acaba').replace(/você entrega/g, 'ele entrega').replace(/\bVocê podia\b/g, 'Ele podia').replace(/\bvocê estava\b/g, 'ele estava').replace(/para você/g, 'para ele').replace(/\bVocê mexeu\b/g, 'Ele mexeu').replace(/\b([Ss])eu (?=peão|cavalo|bispo|rei)/g, (_, s) => (s === 'S' ? 'O ' : 'o ')).replace(/\b([Ss])ua (?=torre|dama)/g, (_, s) => (s === 'S' ? 'A ' : 'a ')).replace(/a sua posição/, 'a posição dele').replace(/Deixa o/, 'Deixa o'),
-  cpDe: w => (w >= 100 ? 2000 : w <= 0 ? -2000 : Math.round(-Math.log(2 / ((w - 50) / 50 + 1) - 1) / 0.00368208)),
-  tecla(e) { const d = { ArrowLeft: this.i - 1, ArrowRight: this.i + 1, Home: -1, End: this.r.det.length - 1 }[e.key]; if (d != null) { e.preventDefault(); this.vai(d); } },
-  daqui() {
-    const f = this.fens[this.i + 1];
-    Jogar.propor({ fen: f, fenIni: f, cor: this.r.cor, texto: 'Mesma posição, segunda chance. Escolha o adversário e mostre como faria agora.' });
-  },
-  // Uma linha só: a chance de quem está revendo. Clicar leva ao lance.
-  grafico() {
-    const r = this.r, el = $('#graf'), pts = r.det.map((l, i) => ({ i, y: l.w == null ? null : r.cor === 'w' ? l.w : 100 - l.w })).filter(p => p.y != null), W = 440, H = 104, n = Math.max(1, r.det.length - 1), x = i => 38 + (i / n) * (W - 48), y = v => 6 + (1 - v / 100) * (H - 12);
-    if (pts.length < 2) { el.innerHTML = '<p class="vazio">Partida curta demais para um gráfico.</p>'; return; }
-    this.gx = x; this.gy = y; this.pts = pts;
-    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Chance de vitória ao longo da partida">
-      ${[0, 50, 100].map(v => `<line x1="38" x2="${W - 8}" y1="${y(v)}" y2="${y(v)}" class="grade${v === 50 ? ' meio' : ''}"/><text x="33" y="${y(v) + 4}" text-anchor="end">${v}%</text>`).join('')}
-      <path class="area" d="M${x(pts[0].i)} ${y(0)}${pts.map(p => `L${x(p.i)} ${y(p.y)}`).join('')}L${x(pts.at(-1).i)} ${y(0)}Z"/><path class="linha" d="${pts.map((p, k) => `${k ? 'L' : 'M'}${x(p.i)} ${y(p.y)}`).join('')}"/>
-      ${pts.filter(p => this.meu(p.i) && ['erro', 'grave'].includes(r.det[p.i].c)).map(p => `<circle cx="${x(p.i)}" cy="${y(p.y)}" r="5" fill="${Analise.CLASSES[r.det[p.i].c].cor}" class="bola"/>`).join('')}
-      <line id="cursor" y1="6" y2="${H - 6}" class="cursor"/><rect x="32" y="0" width="${W - 32}" height="${H}" fill="transparent" id="pega"/></svg>`;
-    const pega = $('#pega'), dica = $('#dica-graf'), acha = e => { const b = pega.ownerSVGElement.getBoundingClientRect(), px = ((e.clientX - b.left) / b.width) * W; return pts.reduce((a, p) => (Math.abs(x(p.i) - px) < Math.abs(x(a.i) - px) ? p : a)); };
-    pega.onpointermove = e => { const p = acha(e), l = r.det[p.i]; dica.hidden = false; dica.innerHTML = `<b>${p.y}%</b> depois de ${this.fens[p.i].split(' ')[5]}${this.ms[p.i].color === 'w' ? '.' : '...'} ${Analise.pt(l.s)}<br>${l.c ? Analise.CLASSES[l.c].nome : ''}`; dica.style.left = Math.min(innerWidth - dica.offsetWidth - 8, Math.max(8, e.clientX - dica.offsetWidth / 2)) + 'px'; dica.style.top = e.clientY - dica.offsetHeight - 14 + 'px'; };
-    pega.onpointerleave = () => (dica.hidden = true);
-    pega.onclick = e => { dica.hidden = true; this.vai(acha(e).i); };
-  },
-  cursor() { const c = $('#cursor'); if (c && this.gx) { const x = this.gx(Math.max(0, this.i)); c.setAttribute('x1', x); c.setAttribute('x2', x); } },
-  sair() { $('#dica-graf').hidden = true; },
-};
+const numeros = r => `<dl class="numeros"><div><dt>Sua precisão</dt><dd>${r.precisao ?? '–'}<small>%</small></dd></div>${r.precisaoDele != null ? `<div><dt>Precisão dele</dt><dd>${r.precisaoDele}<small>%</small></dd></div>` : ''}${r.contaveis ? `<div><dt>Acertou o melhor</dt><dd>${r.iguais}<small> de ${r.contaveis}</small></dd></div><div><dt>Perda por lance</dt><dd>${r.media.toFixed(2).replace('.', ',')}<small> ${r.media >= 2 ? 'peões' : 'peão'}</small></dd></div>` : ''}${r.tempo ? `<div><dt>Seu tempo</dt><dd>${tempoTxt(r.tempo)}</dd></div>` : ''}<div><dt>Lances</dt><dd>${r.lances}</dd></div></dl>`;
+const contagem = r => `<table class="contagem"><thead><tr><th scope="col">Qualidade</th><th scope="col">Você</th><th scope="col">Ele</th></tr></thead><tbody>${Object.entries(Analise.CLASSES).filter(([k]) => k !== 'unico' || r.cont[k] || r.contDele?.[k]).map(([k, c]) => `<tr><th scope="row"><b class="selo" style="--c:${c.cor}"><i>${c.sinal}</i>${c.nome}</b></th><td>${r.cont[k] || 0}</td><td>${r.contDele?.[k] || 0}</td></tr>`).join('')}</tbody></table>`;
+// Os lances em que você mais perdeu, com o que era melhor. Cada um abre a exploração naquele ponto.
+function momentos(r) {
+  const [, vez, , , , n0] = r.fenIni.split(' '), cor = i => ((i % 2 === 0) === (vez === 'w') ? 'w' : 'b'), numero = i => +n0 + Math.floor((i + (vez === 'b' ? 1 : 0)) / 2);
+  const v = (r.det || []).map((l, i) => ({ l, i })).filter(({ l, i }) => cor(i) === r.cor && RUINS.includes(l.c) && l.b).sort((a, b) => b.l.p - a.l.p).slice(0, 3);
+  if (!v.length) return '';
+  return `<h2>Onde a partida mudou</h2><ol class="momentos">${v.map(({ l, i }) => `<li><button type="button" data-momento="${i}"><span><b>${numero(i)}${cor(i) === 'w' ? '.' : '...'} ${Analise.pt(l.s)}</b> <em style="--c:${Analise.CLASSES[l.c].cor}">${Analise.CLASSES[l.c].nome}</em>, melhor era <u>${Analise.pt(l.bs)}</u></span>${l.y !== undefined ? `<small>${Analise.aval(decod(l.y))} → ${Analise.aval(decod(l.x))}</small>` : ''}</button></li>`).join('')}</ol>`;
+}

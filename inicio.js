@@ -9,10 +9,9 @@
   }).join('')).join('');
 
   const pecas = { 2: 'bq', 7: 'bn', 8: 'wb', 13: 'wr', 15: 'wk' };
-  $('tabuleiro').innerHTML = Array.from({ length: 16 }, (_, i) => {
-    const x = 222 + (i % 4) * 55, y = 60 + (i >> 2) * 55;
-    return `<rect x="${x}" y="${y}" width="55" height="55" fill="${(i % 4 + (i >> 2)) % 2 ? '#7fa5d8' : '#eff5fc'}"/>` + (pecas[i] ? `<use href="#p-${pecas[i]}" x="${x + 2}" y="${y + 2}" width="51" height="51"/>` : '');
-  }).join('');
+  // Um canto do tabuleiro de verdade, com as peças recortadas da mesma folha usada no jogo.
+  $('tabuleiro').innerHTML = '<svg x="222" y="60" width="220" height="220" viewBox="33 33 300 300"><image href="xadrez/arte/tabuleiro-azulejo-666.webp" width="666" height="666"/></svg>' + Object.entries(pecas).map(([i, p]) =>
+    `<svg x="${221 + (i % 4) * 55}" y="${56 + (i >> 2) * 55}" width="58" height="58" viewBox="${'prnbqk'.indexOf(p[1]) * 128} ${p[0] === 'w' ? 0 : 128} 128 128"><image href="xadrez/arte/pecas-azulejo-128.webp" width="768" height="256"/></svg>`).join('');
 
   const c = ler('cruzanumeros.progresso'), jogados = ler('cruzanumeros.historico')?.length || 0;
   $('p-cruza').textContent = c && (jogados || c.liberado > 1) ? `Você está na fase ${c.liberado}, com ${n(jogados, 'jogo vencido', 'jogos vencidos')}.` : 'Números de 3 a 10 dígitos.';

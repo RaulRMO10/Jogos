@@ -38,12 +38,16 @@ const Motor = (() => {
       this.k.postMessage('uci');
       this.k.postMessage('setoption name Hash value 32');
     }
-    pede(fen, go, mpv = 1, opcoes = []) {
+    // aoMudar recebe as linhas a cada volta completa do motor, para quem quer ver a análise crescendo.
+    // serve() diz se a resposta ainda interessa: pedido velho sai da fila sem gastar tempo.
+    pede(fen, go, mpv = 1, opcoes = [], aoMudar = null, serve = null) {
       this.liga();
-      return new Promise(ok => { if (this.quebrado) return ok(null); this.fila.push({ fen, go, mpv, opcoes, ok }); this.anda(); });
+      return new Promise(ok => { if (this.quebrado) return ok(null); this.fila.push({ fen, go, mpv, opcoes, aoMudar, serve, ok }); this.anda(); });
     }
     anda() {
-      if (this.atual || !this.fila.length) return;
+      if (this.atual) return;
+      while (this.fila[0]?.serve && !this.fila[0].serve()) this.fila.shift().ok(null);
+      if (!this.fila.length) return;
       const p = (this.atual = this.fila.shift());
       p.linhas = [];
       for (const m of ['setoption name MultiPV value ' + p.mpv, ...p.opcoes, 'position fen ' + p.fen, 'go ' + p.go]) this.k.postMessage(m);
@@ -53,6 +57,7 @@ const Motor = (() => {
       if (!p) return;
       const m = l.match(/^info depth (\d+) .*?multipv (\d+) score (cp|mate) (-?\d+)(?! (?:lower|upper)bound).*? pv (.+)/);
       if (m) p.linhas[m[2] - 1] = { d: +m[1], cp: m[3] === 'cp' ? +m[4] : null, mate: m[3] === 'mate' ? +m[4] : null, pv: m[5].split(' ').slice(0, 12) };
+      if (m && p.aoMudar && !p.solto && p.linhas.length >= +m[2] && !p.linhas.slice(+m[2]).some(Boolean) && +m[1] >= 6 && p.linhas.every(x => x && x.d === +m[1]) && performance.now() - (p.t || 0) > 140) { p.t = performance.now(); p.aoMudar(p.linhas.slice()); }
       if (l.startsWith('bestmove')) { this.atual = null; p.ok(p.solto ? null : { linhas: p.linhas.filter(Boolean), lance: l.split(' ')[1] }); this.anda(); }
     }
     limpa(tudo) {
@@ -65,13 +70,24 @@ const Motor = (() => {
   const analista = new Cerebro(), rival = new Cerebro(), memoria = new Map();
 
   // Análise de uma posição: [{ cp|mate, pv }] do ponto de vista de quem joga. Guarda o resultado para não repetir.
-  function analisar(fen, { ms = 1000, linhas = 2 } = {}) {
+  function analisar(fen, { ms = 1000, linhas = 2, serve } = {}) {
     const pronto = memoria.get(fen);
     if (pronto && pronto.ms >= ms) return pronto.p;
-    const p = analista.pede(fen, `depth 18 movetime ${ms}`, linhas).then(r => { if (!r) { if (memoria.get(fen)?.p === p) memoria.delete(fen); return null; } return r.linhas; });
+    const p = analista.pede(fen, `depth 18 movetime ${ms}`, linhas, [], null, serve).then(r => { if (!r) { if (memoria.get(fen)?.p === p) memoria.delete(fen); return null; } return r.linhas; });
     memoria.set(fen, { ms, p });
     if (memoria.size > 600) memoria.delete(memoria.keys().next().value);
     return p;
+  }
+  // Análise ao vivo para explorar: os melhores lances de uma posição, melhorando enquanto você olha.
+  // Usa o cérebro do adversário, que fica parado fora da partida. Uma posição por vez: pedir outra cancela a anterior.
+  const vivos = new Map();
+  function aoVivo(fen, aoMudar, { linhas = 4, ms = 7000, prof = 20 } = {}) {
+    rival.limpa();
+    const pronto = vivos.get(fen);
+    if (pronto) aoMudar(pronto.linhas, pronto.fim);
+    if (pronto?.fim) return;
+    const guarda = (v, fim) => { vivos.delete(fen); vivos.set(fen, { linhas: v, fim }); if (vivos.size > 300) vivos.delete(vivos.keys().next().value); aoMudar(v, fim); };
+    rival.pede(fen, `depth ${prof} movetime ${ms}`, linhas, ['setoption name UCI_LimitStrength value false'], v => guarda(v, false)).then(r => { if (r?.linhas.length) guarda(r.linhas, true); });
   }
   async function jogar(fen, nivel) {
     const n = NIVEIS[nivel - 1], legais = new Chess(fen).moves({ verbose: true }).map(m => m.from + m.to + (m.promotion || ''));
@@ -85,6 +101,6 @@ const Motor = (() => {
   }
   // Defesa mais teimosa possível, para os finais das lições.
   const defender = fen => rival.pede(fen, 'depth 14 movetime 400', 1, ['setoption name UCI_LimitStrength value false']).then(r => r?.lance);
-  return { analisar, jogar, defender, limpar: () => { analista.limpa(); rival.limpa(); }, ligar: () => { analista.liga(); rival.liga(); }, aoFalhar: null };
+  return { analisar, aoVivo, jogar, defender, parar: () => rival.limpa(), limpar: () => { analista.limpa(); rival.limpa(); }, ligar: () => { analista.liga(); rival.liga(); }, aoFalhar: null };
 })();
 if (typeof module !== 'undefined') module.exports = { NIVEIS, sorteiaLance };

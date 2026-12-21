@@ -54,7 +54,7 @@ const Aberturas = {
       App.tab.mostrar(p.antes, { quem: null, ultimo: u });
       await new Promise(r => setTimeout(r, this.i ? 900 : 500));
       if (f !== this.ficha) return;
-      Som.lance({ san: p.san, captured: p.san.includes('x') });
+      Som.lance({ san: p.san, captured: p.san.includes('x'), from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) });
       this.i++;
       this.dito = [...this.dito.slice(-1), `${ab.cor === 'w' ? 'Pretas' : 'Brancas'} jogam ${Analise.pt(p.san)}. ${this.praticar ? '' : p.texto}`];
       App.tab.mostrar(p.depois, { quem: null, ultimo: [p.uci.slice(0, 2), p.uci.slice(2, 4)] });
@@ -77,7 +77,7 @@ const Aberturas = {
     const p = this.linha?.passos[this.i];
     if (!p || p.cor !== this.ab.cor) return;
     if (uci === p.uci) {
-      Som.lance({ san: p.san, captured: p.san.includes('x') });
+      Som.lance({ san: p.san, captured: p.san.includes('x'), from: p.uci.slice(0, 2), to: p.uci.slice(2, 4) });
       this.i++; this.falhou = 0; this.dito = [`${Analise.pt(p.san)}. ${p.texto}`];
       App.tab.mostrar(p.depois, { quem: null, ultimo: [uci.slice(0, 2), uci.slice(2, 4)] });
       return this.segue();
@@ -250,7 +250,7 @@ const Erros = {
     if (v && v.perda <= 5) {
       if (!this.tentou) e.acertos++;
       e.quando = Date.now(); this.vistos.add(e); Dados.gravar(); App.contaErros(); Som.certo();
-      App.falar([{ selo: v.classe, texto: v.textos.join(' ') }, e.acertos > 1 ? 'Segunda vez certa: resolvida!' : this.tentou ? 'Certo, mas ela volta para você acertar de primeira.' : 'Mais um acerto em outro dia e ela sai da fila.'], { humor: 'feliz' });
+      App.falar([{ selo: v.classe, texto: [...v.textos, v.resposta].join(' ') }, e.acertos > 1 ? 'Segunda vez certa: resolvida!' : this.tentou ? 'Certo, mas ela volta para você acertar de primeira.' : 'Mais um acerto em outro dia e ela sai da fila.'], { humor: 'feliz' });
       return this.pes(true);
     }
     this.tentou = true; e.acertos = 0; Som.errado(); Dados.gravar();
