@@ -1,0 +1,22 @@
+@font-face { font-family: Fredoka; src: url(cruzanumeros/fontes/fredoka.woff2) format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: 'Baloo 2'; src: url(xadrez/fontes/baloo2.woff2) format('woff2'); font-weight: 500 800; font-display: swap; }
+@font-face { font-family: Nunito; src: url(xadrez/fontes/nunito.woff2) format('woff2'); font-weight: 400 900; font-display: swap; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body { margin: 0; background: #ffd83d; color: #3b1020; display: grid; grid-template-rows: auto minmax(0, 1fr); font: 400 18px/1.45 Fredoka, 'Trebuchet MS', sans-serif; }
+h1 { margin: 0; padding: 14px 20px; text-align: center; font-size: clamp(28px, 3.4vw, 40px); line-height: 1.1; font-weight: 700; }
+h2, p { margin: 0; }
+main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+.jogo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(8px, 2vh, 22px); padding: clamp(16px, 3vh, 36px) 24px clamp(20px, 4vh, 44px); text-decoration: none; text-align: center; overflow: hidden; }
+.cena { width: min(100%, 560px); height: auto; max-height: 46vh; transition: transform .25s ease-out; }
+.jogo:hover .cena { transform: translateY(-6px) scale(1.02); }
+.texto { display: grid; justify-items: center; gap: 8px; }
+.texto p { max-width: 38ch; text-wrap: balance; }
+h2 { font-size: clamp(36px, 4.4vw, 56px); line-height: 1; font-weight: 700; }
+.andou { font-weight: 600; min-height: 1.45em; }
+.jogar { margin-top: 4px; min-height: 52px; padding: 10px 40px; border-radius: 16px; display: inline-flex; align-items: center; font-weight: 700; font-size: 21px; }
+.sorvete { background: #ffc4d3; color: #4d0f24; } .sorvete .jogar { background: #c4264f; color: #fff; } .sorvete:hover .jogar { background: #a31a3f; }
+.cavalo { background: #1d4f9c; color: #fff; font-family: Nunito, 'Segoe UI', sans-serif; } .cavalo h2 { font-family: 'Baloo 2', Fredoka, sans-serif; } .cavalo .jogar { background: #ffc93c; color: #14284b; } .cavalo:hover .jogar { background: #ffdb7d; }
+.jogo:focus-visible { outline: 5px solid #ffd83d; outline-offset: -10px; }
+@media (max-width: 879px) { html, body { height: auto; } .cena { max-height: 250px; } }
+@media (prefers-reduced-motion: reduce) { .cena { transition: none; } .jogo:hover .cena { transform: none; } }
