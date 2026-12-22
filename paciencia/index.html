@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0d1233">
+<title>Paciência Spider</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b2463'/%3E%3Crect x='8' y='5' width='16' height='22' rx='3' fill='%23fffdf6' stroke='%23e6a521' stroke-width='1.5'/%3E%3Cpath d='M16 9.5c-1.3 1.9-4.3 3.5-4.3 5.8 0 1.5 1.1 2.4 2.4 2.4.7 0 1.3-.3 1.6-.8-.1 1.1-.6 2-1.3 2.6h3.2c-.7-.6-1.2-1.5-1.3-2.6.3.5.9.8 1.6.8 1.3 0 2.4-.9 2.4-2.4 0-2.3-3-3.9-4.3-5.8z' fill='%231c1c22'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../caxeta/cartas.css">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="topo">
+  <a class="voltar" href="../index.html" aria-label="Voltar para os jogos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Jogos</a>
+  <div class="marca">PACIÊNCIA</div>
+  <div class="topo-dir"><div class="topo-info" id="topo-info"></div><button class="botao-icone" id="b-menu" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+</header>
+
+<main id="inicio" class="tela">
+  <section class="heroi">
+    <div class="cascata-capa" id="cascata-capa" aria-hidden="true"></div>
+    <h1>PACIÊNCIA</h1>
+    <p class="subtitulo">Spider, com dois baralhos e oito sequências para montar.</p>
+    <div id="continuar"></div>
+  </section>
+  <section class="painel preparo" aria-label="Novo jogo">
+    <h2>Novo jogo</h2>
+    <div class="campo"><span class="rotulo-campo">Nível</span><div class="niveis" id="niveis" role="radiogroup"></div></div>
+    <button class="botao botao-ouro botao-grande" id="b-comecar">Começar</button>
+    <div class="links"><button class="botao-texto" id="b-regras">Regras</button><button class="botao-texto" id="b-numeros">Seus números</button></div>
+  </section>
+</main>
+
+<main id="jogo" class="tela" hidden>
+  <div class="mesa" id="mesa">
+    <div class="vagas" id="vagas" aria-hidden="true"></div>
+    <div class="cartas" id="cartas"></div>
+    <div class="barra" id="barra">
+      <div class="contas" aria-live="polite">
+        <span><small>Pontos</small><b id="v-pontos">500</b></span>
+        <span><small>Jogadas</small><b id="v-jogadas">0</b></span>
+        <span><small>Tempo</small><b id="v-tempo">0:00</b></span>
+      </div>
+      <div class="botoes">
+        <button class="botao botao-fantasma" id="b-desfazer" title="Desfazer a última jogada (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Desfazer</span></button>
+        <button class="botao botao-fantasma" id="b-dica" title="Mostrar uma jogada (H)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.6 10.8c.6.5 1 1.2 1.1 2h5c.1-.8.5-1.5 1.1-2A6 6 0 0012 3z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Dica</span></button>
+        <button class="botao botao-fantasma" id="b-novo" title="Começar outro jogo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="13" height="17" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4 7v12.5A1.5 1.5 0 005.5 21H15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Novo jogo</span></button>
+      </div>
+    </div>
+    <div class="aviso" id="aviso" aria-live="polite"></div>
+  </div>
+</main>
+
+<div class="camada" id="camada" hidden></div>
+
+<script src="../sinal.js"></script>
+<script src="../caxeta/regras.js"></script>
+<script src="../caxeta/figuras.js"></script>
+<script src="../caxeta/desenho.js"></script>
+<script src="../caxeta/som.js"></script>
+<script src="motor.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
