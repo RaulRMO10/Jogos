@@ -1,5 +1,5 @@
-// Truco paulista: as cartas, a força de cada uma e a partida inteira, como uma máquina de estados
-// que dá para salvar (JSON) e retomar. Não desenha nada: a tela fica no app.js.
+// Truco paulista e truco mineiro: as cartas, a força de cada uma e a partida inteira, como uma
+// máquina de estados que dá para salvar (JSON) e retomar. Não desenha nada: a tela fica no app.js.
 //
 // Cartas com a mesma numeração do baralho da Caxeta: c = (valor - 1) * 4 + naipe,
 // valores 1 (Ás) a 13 (Rei), naipes ♠ ♥ ♣ ♦ (0 a 3).
@@ -16,46 +16,89 @@ const Truco = (() => {
     return carta(valor, naipe);
   }
 
-  // Do mais fraco para o mais forte. No baralho limpo saem os 8, 9 e 10.
-  const ORDENS = {
-    limpo: [4, 5, 6, 7, 12, 11, 13, 1, 2, 3],
-    cheio: [4, 5, 6, 7, 8, 9, 10, 12, 11, 13, 1, 2, 3],
-  };
-  const BARALHOS = {
-    limpo: { nome: 'Limpo', resumo: '40 cartas, sem 8, 9 e 10' },
-    cheio: { nome: 'Cheio', resumo: '52 cartas, com 8, 9 e 10' },
-  };
-  // Manilhas, da mais fraca para a mais forte: ouros (pica-fumo), espadas (espadilha), copas e paus (zap).
+  // Manilhas, da mais fraca para a mais forte: ouros, espadas, copas e paus (zap).
   const PESO_MANILHA = [1, 2, 3, 0]; // por naipe ♠ ♥ ♣ ♦
   const NOME_MANILHA = ['Espadilha', 'Copas', 'Zap', 'Pica-fumo'];
-  const VALORES_APOSTA = [1, 3, 6, 9, 12];
-  const NOME_APOSTA = { 3: 'Truco', 6: 'Seis', 9: 'Nove', 12: 'Doze' };
+  // No mineiro as manilhas são sempre as mesmas cartas: A♠, 7♥, 4♣ e 7♦ (pela ordem dos naipes).
+  const MANILHAS_FIXAS = [carta(1, 0), carta(7, 1), carta(4, 2), carta(7, 3)];
+
+  // As duas variantes. Ordem dos valores do mais fraco para o mais forte; `extras` são cartas
+  // soltas que entram no baralho (as manilhas do mineiro no baralho limpo).
+  const MODOS = {
+    paulista: {
+      nome: 'Paulista',
+      resumo: 'Com vira: a manilha muda a cada mão.',
+      vira: true,
+      apostas: [1, 3, 6, 9, 12],
+      nomes: { 3: 'Truco', 6: 'Seis', 9: 'Nove', 12: 'Doze' },
+      especial: 11, // mão de onze
+      valorEspecial: 3,
+      manilhas: NOME_MANILHA,
+      baralhos: {
+        limpo: { nome: 'Limpo', resumo: '40 cartas, sem 8, 9 e 10', ordem: [4, 5, 6, 7, 12, 11, 13, 1, 2, 3] },
+        cheio: { nome: 'Cheio', resumo: '52 cartas, com 8, 9 e 10', ordem: [4, 5, 6, 7, 8, 9, 10, 12, 11, 13, 1, 2, 3] },
+      },
+    },
+    mineiro: {
+      nome: 'Mineiro',
+      resumo: 'Manilhas fixas: zap, sete-copas, espadilha e sete-ouros.',
+      vira: false,
+      apostas: [2, 4, 8, 10, 12],
+      nomes: { 4: 'Truco', 8: 'Seis', 10: 'Nove', 12: 'Doze' },
+      especial: 10, // mão de dez
+      valorEspecial: 4,
+      manilhas: ['Espadilha', 'Sete-copas', 'Zap', 'Sete-ouros'],
+      baralhos: {
+        limpo: { nome: 'Limpo', resumo: '27 cartas: Q, J, K, A, 2, 3 e as manilhas', ordem: [12, 11, 13, 1, 2, 3], extras: [carta(4, 2), carta(7, 1), carta(7, 3)] },
+        cheio: { nome: 'Cheio', resumo: '40 cartas, sem 8, 9 e 10', ordem: [4, 5, 6, 7, 12, 11, 13, 1, 2, 3] },
+      },
+    },
+  };
+  const regra = (modo = 'paulista') => MODOS[modo] || MODOS.paulista;
+  // Compatível com a versão só paulista.
+  const ORDENS = { limpo: MODOS.paulista.baralhos.limpo.ordem, cheio: MODOS.paulista.baralhos.cheio.ordem };
+  const BARALHOS = MODOS.paulista.baralhos;
+  const VALORES_APOSTA = MODOS.paulista.apostas;
+  const NOME_APOSTA = MODOS.paulista.nomes;
   const META = 12;
   const COBERTA = -1;
+  const nomeAposta = (valor, modo) => regra(modo).nomes[valor];
 
-  function baralho(tipo = 'limpo') {
-    const b = [];
-    for (const v of ORDENS[tipo]) for (let n = 0; n < 4; n++) b.push(carta(v, n));
+  function baralho(tipo = 'limpo', modo = 'paulista') {
+    const b0 = regra(modo).baralhos[tipo] || regra(modo).baralhos.limpo, b = [];
+    for (const v of b0.ordem) for (let n = 0; n < 4; n++) b.push(carta(v, n));
+    if (b0.extras) b.push(...b0.extras);
     return b;
   }
 
-  // A manilha é a carta logo acima da vira (depois do 3 volta para o 4).
+  // Paulista: a manilha é a carta logo acima da vira (depois do 3 volta para o 4).
   function manilhaDe(vira, tipo = 'limpo') {
     const o = ORDENS[tipo];
     return o[(o.indexOf(valorDe(vira)) + 1) % o.length];
   }
 
-  // Força de cada carta nesta mão: comuns de 0 em diante, manilhas acima de todas.
-  function contexto(vira, tipo = 'limpo') {
-    const o = ORDENS[tipo], manilha = manilhaDe(vira, tipo);
+  // Força de cada carta nesta mão: comuns de 0 em diante, manilhas acima de todas
+  // (topo + 0 é a mais fraca, topo + 3 o zap). Cartas fora do baralho ficam com -2.
+  function contexto(vira, tipo = 'limpo', modo = 'paulista') {
+    const R = regra(modo), cartas = baralho(tipo, modo);
     const forca = new Int16Array(52).fill(-2);
-    const comuns = o.filter(v => v !== manilha);
-    comuns.forEach((v, k) => { for (let n = 0; n < 4; n++) forca[carta(v, n)] = k; });
+    const o = (R.baralhos[tipo] || R.baralhos.limpo).ordem;
+    let manilha = null, comuns, manilhas;
+    if (R.vira) {
+      manilha = manilhaDe(vira, tipo);
+      comuns = o.filter(v => v !== manilha);
+      manilhas = [0, 1, 2, 3].map(n => carta(manilha, n));
+    } else {
+      comuns = o;
+      manilhas = MANILHAS_FIXAS;
+    }
+    const fixas = new Set(R.vira ? [] : MANILHAS_FIXAS);
+    comuns.forEach((v, k) => { for (let n = 0; n < 4; n++) { const c = carta(v, n); if (!fixas.has(c)) forca[c] = k; } });
     const topo = comuns.length; // as manilhas: topo + 0 (ouros) .. topo + 3 (zap)
-    for (let n = 0; n < 4; n++) forca[carta(manilha, n)] = topo + PESO_MANILHA[n];
-    return { vira, tipo, manilha, forca, topo, maxima: topo + 3 };
+    manilhas.forEach(c => { forca[c] = topo + PESO_MANILHA[naipeDe(c)]; });
+    return { vira, tipo, modo: R === MODOS.mineiro ? 'mineiro' : 'paulista', regra: R, cartas, manilha, manilhas, forca, topo, maxima: topo + 3 };
   }
-  const ehManilha = (c, ctx) => valorDe(c) === ctx.manilha;
+  const ehManilha = (c, ctx) => ctx.forca[c] >= ctx.topo;
 
   // ---------- quem ganha a vaza e a mão ----------
   const timeDe = (j, n) => j % 2;
@@ -90,17 +133,18 @@ const Truco = (() => {
     return undefined;
   }
 
-  const proximoValor = v => VALORES_APOSTA[VALORES_APOSTA.indexOf(v) + 1] ?? null;
+  const proximoValor = (v, modo) => { const a = regra(modo).apostas; return a[a.indexOf(v) + 1] ?? null; };
 
   // ---------- Partida ----------
   // jogadores: [{ nome, humano, nivel, cor }] na ordem da mesa (a vez anda para o próximo da lista).
   // Com 4, os times são 0 e 2 contra 1 e 3.
-  function criar({ jogadores, baralho: tipo = 'limpo', dealer = null, rand = Math.random }) {
+  function criar({ jogadores, baralho: tipo = 'limpo', modo = 'paulista', dealer = null, rand = Math.random }) {
     const n = jogadores.length;
     if (n !== 2 && n !== 4) throw new Error('truco é com 2 ou 4 jogadores');
     return {
       versao: 1,
       baralho: tipo,
+      modo: MODOS[modo] ? modo : 'paulista',
       n,
       jogadores: jogadores.map((j, i) => ({ nome: j.nome, humano: !!j.humano, nivel: j.nivel || null, cor: j.cor, time: i % 2 })),
       pontos: [0, 0],
@@ -126,14 +170,17 @@ const Truco = (() => {
   function novaMao(P, rand = Math.random) {
     if (P.mao) P.dealer = prox(P, P.dealer);
     P.numero++;
-    const monte = embaralhar(baralho(P.baralho), rand);
+    const R = regra(P.modo);
+    const monte = embaralhar(baralho(P.baralho, P.modo), rand);
     const maos = Array.from({ length: P.n }, () => []);
     const primeiro = prox(P, P.dealer);
     const entrega = [];
     for (let k = 0; k < 3; k++) for (let q = 0, j = primeiro; q < P.n; q++, j = prox(P, j)) { maos[j].push(monte.pop()); entrega.push(j); }
-    const vira = monte.pop();
+    const vira = R.vira ? monte.pop() : null; // no mineiro não tem vira
     const [a, b] = P.pontos;
-    const especial = a === META - 1 && b === META - 1 ? 'ferro' : a === META - 1 || b === META - 1 ? 'onze' : null;
+    // mão de onze (paulista) ou de dez (mineiro): o nome interno é 'onze' nos dois
+    const E = R.especial;
+    const especial = a === E && b === E ? 'ferro' : a === E || b === E ? 'onze' : null;
     P.mao = {
       numero: P.numero,
       vira,
@@ -147,11 +194,11 @@ const Truco = (() => {
       iniciouVaza: [primeiro],
       vez: primeiro,
       comecou: primeiro,
-      valor: 1,
+      valor: R.apostas[0],
       aposta: null, // { de, time, valor }
       ultimoAumento: null,
       especial,
-      timeOnze: especial === 'onze' ? (a === META - 1 ? 0 : 1) : null,
+      timeOnze: especial === 'onze' ? (a === E ? 0 : 1) : null,
       fase: especial === 'onze' ? 'onze' : 'jogar', // onze | jogar | aposta | fim
       eventos: [],
       resultado: null,
@@ -159,7 +206,7 @@ const Truco = (() => {
     return P.mao;
   }
 
-  const ctxDe = P => contexto(P.mao.vira, P.baralho);
+  const ctxDe = P => contexto(P.mao.vira, P.baralho, P.modo);
 
   function podePedir(P, i) {
     const M = P.mao;
@@ -169,7 +216,7 @@ const Truco = (() => {
   function pedir(P, i) {
     if (!podePedir(P, i)) return false;
     const M = P.mao, t = timeDe(i, P.n);
-    M.aposta = { de: i, time: t, valor: proximoValor(M.valor) };
+    M.aposta = { de: i, time: t, valor: proximoValor(M.valor, P.modo) };
     M.ultimoAumento = t;
     M.fase = 'aposta';
     M.eventos.push({ tipo: 'pediu', j: i, valor: M.aposta.valor, vaza: M.vaza, mesa: M.jogadas[M.vaza].length });
@@ -193,7 +240,7 @@ const Truco = (() => {
       return true;
     }
     if (resposta === 'aumenta') {
-      const novo = proximoValor(M.aposta.valor);
+      const novo = proximoValor(M.aposta.valor, P.modo);
       if (!novo) return false;
       const t = timeDe(i, P.n);
       M.valor = M.aposta.valor;
@@ -205,12 +252,14 @@ const Truco = (() => {
     return false;
   }
 
-  // Mão de onze: o time com 11 vê as cartas e decide se joga (valendo 3) ou corre (o outro marca 1).
+  // Mão de onze (de dez no mineiro): o time vê as cartas e decide se joga (valendo 3, ou 4 no mineiro)
+  // ou corre (o outro marca o valor de uma mão: 1, ou 2 no mineiro).
   function decidirOnze(P, joga) {
     const M = P.mao;
     if (!M || M.fase !== 'onze') return false;
     M.eventos.push({ tipo: joga ? 'onze-joga' : 'onze-corre', time: M.timeOnze });
-    if (joga) { M.valor = 3; M.fase = 'jogar'; } else encerrar(P, 1 - M.timeOnze, 1, 'onze-correu', null);
+    const R = regra(P.modo);
+    if (joga) { M.valor = R.valorEspecial; M.fase = 'jogar'; } else encerrar(P, 1 - M.timeOnze, R.apostas[0], 'onze-correu', null);
     return true;
   }
 
@@ -270,7 +319,7 @@ const Truco = (() => {
   // O que o jogador `i` sabe da mesa (o que um bot pode usar para pensar).
   function visao(P, i) {
     const M = P.mao, ctx = ctxDe(P);
-    const vistas = [M.vira];
+    const vistas = M.vira === null || M.vira === undefined ? [] : [M.vira];
     for (const v of M.jogadas) for (const x of v) if (!x.coberta || x.j === i) vistas.push(x.c);
     const parceiro = P.n === 4 ? (i + 2) % 4 : null;
     // na mão de onze os parceiros mostram as cartas um para o outro
@@ -301,7 +350,8 @@ const Truco = (() => {
   }
 
   return {
-    NAIPES, VALORES, ORDENS, BARALHOS, PESO_MANILHA, NOME_MANILHA, NOME_APOSTA, VALORES_APOSTA, META, COBERTA,
+    NAIPES, VALORES, ORDENS, BARALHOS, MODOS, MANILHAS_FIXAS, PESO_MANILHA, NOME_MANILHA, NOME_APOSTA, VALORES_APOSTA, META, COBERTA,
+    regra, nomeAposta,
     valorDe, naipeDe, carta, nomeCarta, deTexto, baralho, manilhaDe, contexto, ehManilha, timeDe,
     resolverVaza, vencedorMao, proximoValor, criar, novaMao, embaralhar, podePedir, pedir, responder,
     decidirOnze, podeCobrir, jogar, visao, prox,

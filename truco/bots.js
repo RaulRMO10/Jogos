@@ -91,11 +91,12 @@ const TrucoBots = (() => {
   // Devolve { v, d, e } (vitória, derrota, empate) e o peso efetivo dos sorteios.
   function estimar(v, perfil, rand, primeira = null, amostras = perfil.amostras) {
     const { n, ctx, eu } = v;
+    const R = ctx.regra || T.regra(ctx.modo);
     // cartas que eu não vejo
     const conhecidas = new Set(v.vistas);
     for (const c of v.mao) conhecidas.add(c);
     if (v.maoParceiro) for (const c of v.maoParceiro) conhecidas.add(c);
-    const pool = T.baralho(ctx.tipo).filter(c => !conhecidas.has(c));
+    const pool = (ctx.cartas || T.baralho(ctx.tipo, ctx.modo)).filter(c => !conhecidas.has(c));
     // o que cada um já jogou depois de cada pedido (para reconstruir a mão no momento do pedido)
     const sinais = [];
     if (perfil.inferencia > 0) {
@@ -131,7 +132,7 @@ const TrucoBots = (() => {
         const nota = notaMao(naHora, ctx);
         const blefe = perfil.pesoBlefe ?? 0.18;
         if (si.tipo === 'aceitou') w *= 0.3 + 0.7 * sig((nota - 0.5) / 0.07);
-        else w *= blefe + (1 - blefe) * sig((nota - (si.valor >= 6 ? 0.68 : 0.6)) / 0.06);
+        else w *= blefe + (1 - blefe) * sig((nota - (si.valor > R.apostas[1] ? 0.68 : 0.6)) / 0.06);
       }
       w = 1 + (w - 1) * perfil.inferencia;
       estado.maos = maos;
@@ -187,16 +188,17 @@ const TrucoBots = (() => {
 
       // Pede truco (ou seis, nove, doze) na própria vez, antes de jogar?
       pedeTruco(v) {
-        const atual = v.valor, novo = T.proximoValor(atual);
+        const R = v.ctx.regra || T.regra(v.ctx.modo);
+        const atual = v.valor, novo = T.proximoValor(atual, v.ctx.modo);
         if (!novo) return false;
         const [nos, eles] = [v.pontos[v.time], v.pontos[1 - v.time]];
         const p = chance(estimar(v, perfil, rand)) + ruido();
-        let limiar = perfil.chamar + (novo > 3 ? 0.06 : 0);
+        let limiar = perfil.chamar + (novo > R.apostas[1] ? 0.06 : 0);
         if (eles + novo >= 12 && nos + novo < 12) limiar += 0.06; // se aceitarem e eu perder, acabou
         if (nos + novo >= 12) limiar -= 0.04; // ganhando, acabou a partida
         if (p >= limiar) {
           // mão muito forte no começo: às vezes segura para o outro pedir e então aumenta
-          if (atual === 1 && v.vaza === 0 && p > 0.86) {
+          if (atual === R.apostas[0] && v.vaza === 0 && p > 0.86) {
             if (lentoNestaMao === null) lentoNestaMao = rand() < perfil.lento;
             if (lentoNestaMao) return false;
           }
@@ -205,11 +207,12 @@ const TrucoBots = (() => {
         // blefe: mais provável depois de fazer a primeira, e nunca com a mão perdida de vez
         const fezPrimeira = v.resultados[0] === v.time;
         const fator = fezPrimeira ? 1.6 : v.vaza === 0 ? 0.6 : 0.8;
-        return p > 0.22 && atual === 1 && rand() < perfil.blefe * fator;
+        return p > 0.22 && atual === R.apostas[0] && rand() < perfil.blefe * fator;
       },
 
       // Responde a um pedido: 'aceita', 'corre' ou 'aumenta'.
       responde(v) {
+        const R = v.ctx.regra || T.regra(v.ctx.modo);
         const atual = v.valor, novo = v.aposta.valor;
         const [nos, eles] = [v.pontos[v.time], v.pontos[1 - v.time]];
         if (eles + atual >= 12) return 'aceita'; // correr entrega a partida
@@ -218,19 +221,20 @@ const TrucoBots = (() => {
         let limiar = (novo - atual) / (2 * novo) + perfil.margem;
         if (nos + novo >= 12) limiar -= 0.05;
         if (eles + novo >= 12) limiar += 0.08;
-        const maior = T.proximoValor(novo);
-        if (maior && p >= perfil.aumentar + (maior >= 9 ? 0.04 : 0)) return 'aumenta';
+        const maior = T.proximoValor(novo, v.ctx.modo);
+        if (maior && p >= perfil.aumentar + (maior >= R.apostas[3] ? 0.04 : 0)) return 'aumenta';
         if (lentoNestaMao && maior && p > 0.8) return 'aumenta';
         return p >= limiar ? 'aceita' : 'corre';
       },
 
-      // Mão de onze: joga ou corre?
+      // Mão de onze (de dez no mineiro): joga ou corre?
       onze(v) {
-        const eles = v.pontos[1 - v.time];
+        const R = v.ctx.regra || T.regra(v.ctx.modo);
+        const eles = v.pontos[1 - v.time], vale = R.valorEspecial, corre = R.apostas[0];
         const p = chance(estimar(v, perfil, rand)) + ruido();
         let limiar = perfil.onze;
-        if (eles + 3 >= 12 && eles + 1 < 12) limiar += 0.1; // perdendo, eles fecham
-        if (eles + 1 >= 12) limiar = 0; // correr dá a partida para eles
+        if (eles + vale >= 12 && eles + corre < 12) limiar += 0.1; // perdendo, eles fecham
+        if (eles + corre >= 12) limiar = 0; // correr dá a partida para eles
         return p >= limiar;
       },
 
@@ -245,7 +249,7 @@ const TrucoBots = (() => {
   function sinal(mao, ctx) {
     const f = ctx.forca;
     const alta = mao.reduce((a, c) => (f[c] > f[a] ? c : a), mao[0]);
-    if (T.ehManilha(alta, ctx)) return { tipo: 'manilha', naipe: T.naipeDe(alta), nome: T.NOME_MANILHA[T.naipeDe(alta)] };
+    if (T.ehManilha(alta, ctx)) return { tipo: 'manilha', naipe: T.naipeDe(alta), nome: (ctx.regra ? ctx.regra.manilhas : T.NOME_MANILHA)[T.naipeDe(alta)] };
     const v = T.valorDe(alta);
     if (v === 3 || v === 2 || v === 1) return { tipo: 'alta', valor: v, nome: v === 1 ? 'Ás' : String(v) };
     return { tipo: 'nada', nome: 'nada' };

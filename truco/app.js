@@ -1,5 +1,5 @@
-// Truco paulista contra bots: a tela inicial, a mesa, as animações, o truco gritado, as
-// respostas, a mão de onze e o placar. As regras ficam em motor.js e os bots em bots.js;
+// Truco (paulista ou mineiro) contra bots: a tela inicial, a mesa, as animações, o truco gritado,
+// as respostas, a mão de onze (de dez no mineiro) e o placar. As regras ficam em motor.js e os bots em bots.js;
 // o baralho desenhado (cartas.css, desenho.js e figuras.js) e os sons vêm da Caxeta.
 'use strict';
 (() => {
@@ -24,8 +24,9 @@
     oponente2: { nome: 'Dona Cida', cor: '#ec4899', nivel: 'dificil' },
   };
   const COR_EU = '#f97316';
-  const PREF = Object.assign({ modo: '1x1', baralho: 'limpo', nome: 'Você', dicas: true, som: true, rapido: false, bots: {} }, ler(CHAVE_PREF, {}));
+  const PREF = Object.assign({ modo: '1x1', variante: 'paulista', baralho: 'limpo', nome: 'Você', dicas: true, som: true, rapido: false, bots: {} }, ler(CHAVE_PREF, {}));
   for (const k in ROSTOS) PREF.bots[k] = { ...ROSTOS[k], ...(PREF.bots[k] || {}) };
+  if (!T.MODOS[PREF.variante]) PREF.variante = 'paulista';
   const salvarPref = () => gravar(CHAVE_PREF, PREF);
   Som.ligado = PREF.som;
 
@@ -56,7 +57,12 @@
   const quem = i => (i === EU ? 'Você' : P.jogadores[i].nome);
   const POS = () => (P.n === 2 ? ['baixo', 'topo'] : ['baixo', 'dir', 'topo', 'esq']);
   const nomeTime = t => (dupla() ? (t === 0 ? 'Nós' : 'Eles') : t === 0 ? P.jogadores[0].nome : P.jogadores[1].nome);
-  const ctx = () => T.contexto(M().vira, P.baralho);
+  const ctx = () => T.contexto(M().vira, P.baralho, P.modo);
+  const R = () => T.regra(P.modo);
+  const nomeAposta = v => T.nomeAposta(v, P.modo);
+  const proxValor = v => T.proximoValor(v, P.modo);
+  // a mão especial: de onze no paulista, de dez no mineiro
+  const nomeEspecial = (modo = P.modo) => (T.regra(modo).especial === 10 ? 'Mão de dez' : 'Mão de onze');
   async function pausa(ms) { const g = geracao; await espera(ms); if (g !== geracao) throw CANCELADO; }
   async function aguardar(pr) { const g = geracao; const r = await pr; if (g !== geracao) throw CANCELADO; return r; }
   const salvar = () => { if (P) gravar(CHAVE, P); };
@@ -64,10 +70,10 @@
 
   // Frases da mesa.
   const FALAS = {
-    3: ['TRUCO!', 'Truco!', 'TRUCO, marreco!', 'Truco, ladrão!'],
-    6: ['SEIS!', 'Seis, pato!', 'Desce seis!'],
-    9: ['NOVE!', 'Nove, que eu quero ver!'],
-    12: ['DOZE!', 'DOZE! Vale a mesa!'],
+    Truco: ['TRUCO!', 'Truco!', 'TRUCO, marreco!', 'Truco, ladrão!'],
+    Seis: ['SEIS!', 'Seis, pato!', 'Desce seis!'],
+    Nove: ['NOVE!', 'Nove, que eu quero ver!'],
+    Doze: ['DOZE!', 'DOZE! Vale a mesa!'],
     aceita: ['Desce!', 'Cai dentro!', 'Manda!', 'Bora!', 'Aceito.'],
     corre: ['Corri.', 'Tô fora.', 'Pode levar.', 'Essa não.'],
     onzeJoga: ['Vamos jogar!', 'Bora jogar.'],
@@ -129,9 +135,19 @@
       modos.append(b);
     }
 
+    const vars = $('#variantes');
+    vars.innerHTML = '';
+    for (const [k, r] of Object.entries(T.MODOS)) {
+      const b = criarEl('button', 'modo', `<b>${r.nome}</b><small>${r.resumo}</small>`);
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', PREF.variante === k);
+      b.onclick = () => { PREF.variante = k; salvarPref(); montarInicio(); };
+      vars.append(b);
+    }
+
     const bar = $('#baralhos');
     bar.innerHTML = '';
-    for (const [k, b0] of Object.entries(T.BARALHOS)) {
+    for (const [k, b0] of Object.entries(T.MODOS[PREF.variante].baralhos)) {
       const b = criarEl('button', '', `${b0.nome}<small>${b0.resumo}</small>`);
       b.setAttribute('role', 'radio');
       b.setAttribute('aria-checked', PREF.baralho === k);
@@ -180,7 +196,7 @@
     const salva = ler(CHAVE, null);
     if (salva && salva.campeao === null && salva.mao && salva.versao === 1) {
       const nt = t => (salva.n === 4 ? (t === 0 ? 'Nós' : 'Eles') : salva.jogadores[t].nome);
-      const box = criarEl('div', 'continuar', `<p><b>Partida em andamento</b> · ${salva.n === 4 ? 'em dupla' : 'mano a mano'}, mão ${salva.numero}.<br>${escapar(nt(0))} <b>${salva.pontos[0]}</b> × <b>${salva.pontos[1]}</b> ${escapar(nt(1))}.</p>`);
+      const box = criarEl('div', 'continuar', `<p><b>Partida em andamento</b> · ${T.regra(salva.modo).nome.toLowerCase()}, ${salva.n === 4 ? 'em dupla' : 'mano a mano'}, mão ${salva.numero}.<br>${escapar(nt(0))} <b>${salva.pontos[0]}</b> × <b>${salva.pontos[1]}</b> ${escapar(nt(1))}.</p>`);
       const linha = criarEl('div', 'linha-botoes');
       const b1 = criarEl('button', 'botao botao-ouro', 'Continuar partida');
       b1.onclick = () => continuar(salva);
@@ -205,7 +221,7 @@
     const eu = { nome: PREF.nome.trim() || 'Você', humano: true, cor: COR_EU };
     const bot = k => ({ nome: PREF.bots[k].nome.trim() || ROSTOS[k].nome, cor: PREF.bots[k].cor, nivel: PREF.bots[k].nivel });
     const jogadores = PREF.modo === '1x1' ? [eu, bot('oponente')] : [eu, bot('oponente'), bot('parceiro'), bot('oponente2')];
-    P = T.criar({ jogadores, baralho: PREF.baralho });
+    P = T.criar({ jogadores, baralho: PREF.baralho, modo: PREF.variante });
     P.dicas = PREF.dicas;
     bots = P.jogadores.map(j => (j.humano ? null : B.criar(j.nivel)));
     naMesa = [];
@@ -275,7 +291,7 @@
     await distribuir();
     const m = M();
     if (m.especial === 'ferro') await gritar(null, 'Mão de ferro', 'Todo mundo no escuro: ninguém vê as próprias cartas', true);
-    else if (m.especial === 'onze') await gritar(null, 'Mão de onze', `${m.timeOnze === 0 ? (dupla() ? 'Vocês têm' : 'Você tem') : `${dupla() ? 'Eles têm' : escapar(P.jogadores[1].nome) + ' tem'}`} 11 pontos`, true);
+    else if (m.especial === 'onze') await gritar(null, nomeEspecial(), `${m.timeOnze === 0 ? (dupla() ? 'Vocês têm' : 'Você tem') : `${dupla() ? 'Eles têm' : escapar(P.jogadores[1].nome) + ' tem'}`} ${R().especial} pontos`, true);
     // o parceiro bot faz o sinal da carta mais forte dele
     if (dupla() && m.especial !== 'ferro') {
       const s = B.sinal(m.maos[2], ctx());
@@ -455,7 +471,7 @@
         salvar();
         NUM.trucos++; gravar(CHAVE_NUM, NUM);
         render();
-        await gritar(EU, `${T.NOME_APOSTA[m.aposta.valor]}!`, 'Você pediu');
+        await gritar(EU, `${nomeAposta(m.aposta.valor)}!`, 'Você pediu');
         return;
       }
       if (acao.tipo === 'jogar') {
@@ -487,9 +503,9 @@
     if (T.podePedir(P, i) && bots[i].pedeTruco(v)) {
       T.pedir(P, i);
       salvar();
-      balao(i, sortear(FALAS[m.aposta.valor]), 'grita', 1600 * vel());
+      balao(i, sortear(FALAS[nomeAposta(m.aposta.valor)]), 'grita', 1600 * vel());
       render();
-      await gritar(i, `${T.NOME_APOSTA[m.aposta.valor]}!`, `${escapar(quem(i))} pediu`);
+      await gritar(i, `${nomeAposta(m.aposta.valor)}!`, `${escapar(quem(i))} pediu`);
       return;
     }
     let jog;
@@ -544,22 +560,22 @@
       await pausa(1000 * vel());
     } else {
       const novo = m.aposta.valor;
-      if (i !== EU) balao(i, sortear(FALAS[novo]), 'grita', 1600 * vel());
+      if (i !== EU) balao(i, sortear(FALAS[nomeAposta(novo)]), 'grita', 1600 * vel());
       render();
-      await gritar(i, `${T.NOME_APOSTA[novo]}!`, `${escapar(quem(i))} aumentou`);
+      await gritar(i, `${nomeAposta(novo)}!`, `${escapar(quem(i))} aumentou`);
     }
   }
 
   function perguntarAposta() {
     const m = M(), ap = m.aposta;
-    const atual = m.valor, novo = ap.valor, maior = T.proximoValor(novo);
+    const atual = m.valor, novo = ap.valor, maior = proxValor(novo);
     const box = $('#pergunta');
     const chamador = quem(ap.de);
     const corre = `${nomeTime(ap.time)} ${dupla() ? 'marcam' : 'marca'} ${atual}`;
     let conselho = '';
     if (dupla()) {
       const r = bots[2].responde(T.visao(P, 2));
-      const fala = r === 'aumenta' ? `pede ${T.NOME_APOSTA[maior] ? T.NOME_APOSTA[maior].toLowerCase() : 'mais'}!` : r === 'aceita' ? 'aceita!' : 'corre.';
+      const fala = r === 'aumenta' ? `pede ${nomeAposta(maior) ? nomeAposta(maior).toLowerCase() : 'mais'}!` : r === 'aceita' ? 'aceita!' : 'corre.';
       conselho = `<p>${escapar(P.jogadores[2].nome)}, seu parceiro: <b>${fala}</b></p>`;
     }
     let dica = '';
@@ -567,9 +583,9 @@
       const c = Math.round(minhaChance() * 100);
       dica = `<span class="dica-chance">Sua chance na mão: <b>${c}%</b></span>`;
     }
-    box.innerHTML = `<h3>${escapar(chamador)} pediu <span class="vermelho">${T.NOME_APOSTA[novo].toUpperCase()}!</span></h3>
+    box.innerHTML = `<h3>${escapar(chamador)} pediu <span class="vermelho">${nomeAposta(novo).toUpperCase()}!</span></h3>
       <p>Aceitando, a mão vale <b>${novo}</b>. Correndo, ${escapar(corre)}.</p>${conselho}${dica}
-      <div class="botoes"><button class="botao botao-fantasma" data-r="corre">Correr</button><button class="botao botao-ouro" data-r="aceita">Aceitar</button>${maior ? `<button class="botao botao-truco" data-r="aumenta">${T.NOME_APOSTA[maior]}!</button>` : ''}</div>`;
+      <div class="botoes"><button class="botao botao-fantasma" data-r="corre">Correr</button><button class="botao botao-ouro" data-r="aceita">Aceitar</button>${maior ? `<button class="botao botao-truco" data-r="aumenta">${nomeAposta(maior)}!</button>` : ''}</div>`;
     box.hidden = false;
     Som.vez();
     return aguardar(new Promise(resolve => {
@@ -579,7 +595,7 @@
     }));
   }
 
-  // ---------- Mão de onze ----------
+  // ---------- Mão de onze (de dez no mineiro) ----------
   async function faseOnze() {
     const m = M();
     if (m.timeOnze === 0) {
@@ -614,7 +630,8 @@
     let dica = '';
     if (P.dicas) dica = `<span class="dica-chance">Chance da dupla na mão: <b>${Math.round(minhaChance() * 100)}%</b></span>`;
     const eles = P.pontos[1];
-    box.innerHTML = `<h3>Mão de onze</h3><p>${dupla() ? 'Vocês têm' : 'Você tem'} 11. Jogando, a mão vale <b>3</b> e não tem truco. Correndo, ${escapar(nomeTime(1))} ${dupla() ? 'marcam' : 'marca'} <b>1</b>${eles + 1 >= 12 ? ' e ganha a partida' : ''}.</p>${parceiro}${dica}
+    const r = R(), corre = r.apostas[0];
+    box.innerHTML = `<h3>${nomeEspecial()}</h3><p>${dupla() ? 'Vocês têm' : 'Você tem'} ${r.especial}. Jogando, a mão vale <b>${r.valorEspecial}</b> e não tem truco. Correndo, ${escapar(nomeTime(1))} ${dupla() ? 'marcam' : 'marca'} <b>${corre}</b>${eles + corre >= 12 ? ' e ganha a partida' : ''}.</p>${parceiro}${dica}
       <div class="botoes"><button class="botao botao-fantasma" data-r="0">Correr</button><button class="botao botao-ouro" data-r="1">Jogar</button></div>`;
     if (dupla()) {
       const lugar = box.querySelector('.cartas-parceiro');
@@ -649,8 +666,8 @@
       sub = `${escapar(nomeTime(res.time))} ${plural ? 'marcam' : 'marca'} ${res.pontos}.`;
     } else if (res.motivo === 'onze-correu') {
       cls = nos ? 'nos' : 'eles';
-      titulo = 'Correram da mão de onze';
-      sub = `${escapar(nomeTime(res.time))} ${plural ? 'marcam' : 'marca'} 1.`;
+      titulo = `Correram da ${nomeEspecial().toLowerCase()}`;
+      sub = `${escapar(nomeTime(res.time))} ${plural ? 'marcam' : 'marca'} ${res.pontos}.`;
     } else {
       cls = nos ? 'nos' : 'eles';
       titulo = nos ? (plural ? 'Nós levamos!' : 'Você levou!') : `${plural ? 'Eles levaram' : escapar(P.jogadores[1].nome) + ' levou'}`;
@@ -729,7 +746,7 @@
 
   function renderTopo() {
     document.title = `Truco · ${P.pontos[0]} × ${P.pontos[1]}`;
-    $('#topo-info').innerHTML = `<span>Mão <b>${P.numero}</b> · ${dupla() ? 'em dupla' : 'mano a mano'}</span>`;
+    $('#topo-info').innerHTML = `<span>Mão <b>${P.numero}</b> · ${R().nome.toLowerCase()} · ${dupla() ? 'em dupla' : 'mano a mano'}</span>`;
   }
 
   let placarAntes = null;
@@ -737,25 +754,39 @@
     const m = M();
     const box = $('#placar');
     const time = t => `<div class="placar-time ${t === 0 ? 'nos' : 'eles'}"><span class="nome-time">${escapar(nomeTime(t))}</span><span class="pts${placarAntes && placarAntes[t] !== P.pontos[t] ? ' subiu' : ''}">${P.pontos[t]}</span><span class="tentos">${Array.from({ length: 12 }, (_, k) => `<i class="tento${k < P.pontos[t] ? ' cheio' : ''}"></i>`).join('')}</span></div>`;
-    const nomeAposta = m.especial ? null : T.NOME_APOSTA[m.valor];
+    const aposta = m.especial ? null : nomeAposta(m.valor);
     const vazas = [0, 1, 2].map(k => {
       const r = m.resultados[k];
       const cls = r === undefined ? (k === m.vaza && m.fase !== 'fim' ? ' agora' : '') : r === -1 ? ' empate' : r === 0 ? ' nos' : ' eles';
       return `<span class="vaza${cls}" title="${k + 1}ª vaza">${r === -1 ? '=' : k + 1}</span>`;
     }).join('');
-    const esp = m.especial === 'onze' ? '<div class="especial">Mão de onze</div>' : m.especial === 'ferro' ? '<div class="especial">Mão de ferro</div>' : '';
-    const html = `${time(0)}${time(1)}<div class="placar-rodape"><span class="vale${m.valor > 1 ? ' alto' : ''}">Vale <b>${m.valor}</b>${nomeAposta ? `<span class="nome-aposta">${nomeAposta}</span>` : ''}</span><span class="vazas">${vazas}</span></div>${esp}`;
+    const esp = m.especial === 'onze' ? `<div class="especial">${nomeEspecial()}</div>` : m.especial === 'ferro' ? '<div class="especial">Mão de ferro</div>' : '';
+    const html = `${time(0)}${time(1)}<div class="placar-rodape"><span class="vale${m.valor > R().apostas[0] ? ' alto' : ''}">Vale <b>${m.valor}</b>${aposta ? `<span class="nome-aposta">${aposta}</span>` : ''}</span><span class="vazas">${vazas}</span></div>${esp}`;
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
     placarAntes = P.pontos.slice();
   }
 
   function renderVira() {
     const m = M(), box = $('#vira-box'), c = ctx();
-    const k = `${m.numero}|${viraVisivel}`;
+    const k = `${m.numero}|${viraVisivel}|${m.vira}|${P.modo}`;
     if (box.dataset.k === k) return;
     box.dataset.k = k;
     box.innerHTML = '';
     const mv = criarEl('div', 'monte-vira');
+    if (!R().vira) {
+      // mineiro: sem vira, as manilhas são sempre as mesmas
+      mv.classList.add('sem-vira');
+      mv.append(Desenho.verso({ classe: 'monte' }));
+      box.append(mv);
+      box.append(criarEl('div', '', '<div class="rot">Manilhas</div><div class="manilha-nome">Fixas</div>'));
+      const ms = criarEl('div', 'manilhas fixas');
+      for (const n of [2, 1, 0, 3]) {
+        const cm = c.manilhas[n];
+        ms.append(criarEl('span', 'm', `<b>${T.VALORES[T.valorDe(cm) - 1]}</b>${Desenho.comNaipes(T.NAIPES[n])}<span>${R().manilhas[n]}</span>`));
+      }
+      box.append(ms);
+      return;
+    }
     const vira = viraVisivel ? Desenho.carta(m.vira) : Desenho.verso();
     vira.classList.add('vira');
     if (!viraVisivel) vira.style.visibility = 'hidden';
@@ -765,7 +796,7 @@
     const nomeVal = T.VALORES[c.manilha - 1];
     const info = criarEl('div', '', `<div class="rot">Manilha</div><div class="manilha-nome">${viraVisivel ? nomeVal : '?'}</div>`);
     const ms = criarEl('div', 'manilhas');
-    if (viraVisivel) for (const n of [2, 1, 0, 3]) ms.append(criarEl('span', 'm', `${Desenho.comNaipes(T.NAIPES[n])}<span>${T.NOME_MANILHA[n]}</span>`));
+    if (viraVisivel) for (const n of [2, 1, 0, 3]) ms.append(criarEl('span', 'm', `${Desenho.comNaipes(T.NAIPES[n])}<span>${R().manilhas[n]}</span>`));
     box.append(info, ms);
   }
 
@@ -878,8 +909,8 @@
   function renderAcoes() {
     const m = M();
     const bt = $('#b-truco'), bc = $('#b-coberta');
-    const prox = T.proximoValor(m.valor);
-    bt.textContent = prox && !m.especial ? `${T.NOME_APOSTA[prox]}!` : 'Truco!';
+    const prox = proxValor(m.valor);
+    bt.textContent = prox && !m.especial ? `${nomeAposta(prox)}!` : 'Truco!';
     bt.disabled = !(minhaVez() && T.podePedir(P, EU));
     bt.classList.toggle('brilha', false);
     bc.disabled = !(minhaVez() && T.podeCobrir(P) && m.especial !== 'ferro');
@@ -909,8 +940,8 @@
         html = `<span><span class="forte">Sua vez.</span> ${movel ? (dica ? '' : 'Toque duas vezes na carta.') : 'Clique na carta e clique de novo, ou arraste para a mesa.'}${dica}</span>`;
       }
     } else if (m.fase === 'jogar') html = `<span>Vez de <b>${escapar(quem(m.vez))}</b>.</span>`;
-    else if (m.fase === 'aposta') html = `<span>${escapar(quem(m.aposta.de))} pediu <b>${T.NOME_APOSTA[m.aposta.valor].toLowerCase()}</b>.</span>`;
-    else if (m.fase === 'onze') html = '<span>Mão de onze: decidindo se joga.</span>';
+    else if (m.fase === 'aposta') html = `<span>${escapar(quem(m.aposta.de))} pediu <b>${nomeAposta(m.aposta.valor).toLowerCase()}</b>.</span>`;
+    else if (m.fase === 'onze') html = `<span>${nomeEspecial()}: decidindo se joga.</span>`;
     if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
   }
 
@@ -984,48 +1015,89 @@
   function fecharJanela() { $('#camada').hidden = true; $('#camada').innerHTML = ''; }
   addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#camada').hidden && $('#camada .fechar')) fecharJanela(); });
 
-  const REGRAS = [
-    ['O jogo', [
-      'Dois jogadores (mano a mano) ou duas duplas. Quem chega a <b>12 pontos</b> primeiro vence a partida.',
-      'Cada um recebe <b>3 cartas</b> e a carta seguinte do monte é virada na mesa: a <b>vira</b>. A mão tem até três vazas; leva a mão quem fizer duas.',
-      'Na dupla, os parceiros sentam frente a frente e a vez anda para a direita (sentido anti-horário).',
-    ]],
-    ['A força das cartas', [
-      'Da mais fraca para a mais forte: <b>4, 5, 6, 7, Q, J, K, A, 2, 3</b>. No baralho cheio entram 8, 9 e 10, entre o 7 e a Q.',
-      'A <b>manilha</b> é a carta logo acima da vira: virou 3, a manilha é o 4; virou 2, é o 3; virou K, é o A. As quatro manilhas ganham de todas as outras.',
-      'Entre as manilhas vale o naipe: <b>Zap</b> (paus), <b>Copas</b>, <b>Espadilha</b> (espadas) e <b>Pica-fumo</b> (ouros), da mais forte para a mais fraca.',
-      'Cartas comuns do mesmo valor empatam (a vaza “cangou”).',
-    ]],
-    ['As vazas', [
-      'Quem fez a vaza começa a próxima. No empate, começa de novo quem começou a que empatou.',
-      'Empatou a primeira: quem fizer a segunda leva a mão. Fez a primeira e empatou a segunda (ou a terceira): leva quem fez a primeira.',
-      'Empatou a primeira e a segunda: a terceira decide. Empatou as três: ninguém marca.',
-      'Da segunda vaza em diante dá para jogar a carta <b>coberta</b> (virada para baixo): ela perde para qualquer outra, mas o adversário não vê qual era.',
-    ]],
-    ['Truco', [
-      'A mão vale <b>1</b>. Na sua vez, antes de jogar, você pode pedir <b>truco</b>: a mão passa a valer <b>3</b> se o outro aceitar.',
-      'Quem recebe o pedido aceita, corre (o outro marca o que a mão valia antes) ou aumenta: <b>seis</b>, depois <b>nove</b> e <b>doze</b>.',
-      'Depois de pedir, o mesmo time só pede de novo depois que o outro aumentar.',
-    ]],
-    ['Mão de onze e mão de ferro', [
-      'Quando um time chega a <b>11</b>, ele vê as cartas (os parceiros mostram um ao outro) e decide: joga valendo <b>3</b>, sem truco, ou corre e o outro marca <b>1</b>.',
-      'Se os dois times têm 11, é a <b>mão de ferro</b>: todo mundo joga no escuro, sem ver as próprias cartas, e quem levar a mão vence a partida.',
-    ]],
-    ['Os bots', [
-      '<b>Fácil</b>: pensa pouco, erra carta de vez em quando e quase não blefa.',
-      '<b>Médio</b>: simula a mão algumas vezes antes de jogar e pede truco com mão boa.',
-      '<b>Difícil</b>: simula centenas de vezes, lê quem pediu ou aceitou truco, blefa na hora certa e às vezes esconde a mão forte para você pedir e ele aumentar.',
-      'Na dupla, o seu parceiro bot faz sinal da carta mais forte dele no começo da mão e diz o que faria quando pedem truco.',
-    ]],
-  ];
+  const VAZAS = ['As vazas', [
+    'Quem fez a vaza começa a próxima. No empate, começa de novo quem começou a que empatou.',
+    'Empatou a primeira: quem fizer a segunda leva a mão. Fez a primeira e empatou a segunda (ou a terceira): leva quem fez a primeira.',
+    'Empatou a primeira e a segunda: a terceira decide. Empatou as três: ninguém marca.',
+    'Da segunda vaza em diante dá para jogar a carta <b>coberta</b> (virada para baixo): ela perde para qualquer outra, mas o adversário não vê qual era.',
+  ]];
+  const BOTS = ['Os bots', [
+    '<b>Fácil</b>: pensa pouco, erra carta de vez em quando e quase não blefa.',
+    '<b>Médio</b>: simula a mão algumas vezes antes de jogar e pede truco com mão boa.',
+    '<b>Difícil</b>: simula centenas de vezes, lê quem pediu ou aceitou truco, blefa na hora certa e às vezes esconde a mão forte para você pedir e ele aumentar.',
+    'Na dupla, o seu parceiro bot faz sinal da carta mais forte dele no começo da mão e diz o que faria quando pedem truco.',
+  ]];
+  const REGRAS = {
+    paulista: {
+      titulo: 'Regras do truco paulista',
+      sub: 'As da maioria das mesas de São Paulo.',
+      ordem: ['4♣', '5♣', '6♣', '7♣', 'Q♣', 'J♣', 'K♣', 'A♣', '2♣', '3♣'],
+      secoes: [
+        ['O jogo', [
+          'Dois jogadores (mano a mano) ou duas duplas. Quem chega a <b>12 pontos</b> primeiro vence a partida.',
+          'Cada um recebe <b>3 cartas</b> e a carta seguinte do monte é virada na mesa: a <b>vira</b>. A mão tem até três vazas; leva a mão quem fizer duas.',
+          'Na dupla, os parceiros sentam frente a frente e a vez anda para a direita (sentido anti-horário).',
+        ]],
+        ['A força das cartas', [
+          'Da mais fraca para a mais forte: <b>4, 5, 6, 7, Q, J, K, A, 2, 3</b>. No baralho cheio entram 8, 9 e 10, entre o 7 e a Q.',
+          'A <b>manilha</b> é a carta logo acima da vira: virou 3, a manilha é o 4; virou 2, é o 3; virou K, é o A. As quatro manilhas ganham de todas as outras.',
+          'Entre as manilhas vale o naipe: <b>Zap</b> (paus), <b>Copas</b>, <b>Espadilha</b> (espadas) e <b>Pica-fumo</b> (ouros), da mais forte para a mais fraca.',
+          'Cartas comuns do mesmo valor empatam (a vaza “cangou”).',
+        ]],
+        VAZAS,
+        ['Truco', [
+          'A mão vale <b>1</b>. Na sua vez, antes de jogar, você pode pedir <b>truco</b>: a mão passa a valer <b>3</b> se o outro aceitar.',
+          'Quem recebe o pedido aceita, corre (o outro marca o que a mão valia antes) ou aumenta: <b>seis</b>, depois <b>nove</b> e <b>doze</b>.',
+          'Depois de pedir, o mesmo time só pede de novo depois que o outro aumentar.',
+        ]],
+        ['Mão de onze e mão de ferro', [
+          'Quando um time chega a <b>11</b>, ele vê as cartas (os parceiros mostram um ao outro) e decide: joga valendo <b>3</b>, sem truco, ou corre e o outro marca <b>1</b>.',
+          'Se os dois times têm 11, é a <b>mão de ferro</b>: todo mundo joga no escuro, sem ver as próprias cartas, e quem levar a mão vence a partida.',
+        ]],
+        BOTS,
+      ],
+    },
+    mineiro: {
+      titulo: 'Regras do truco mineiro',
+      sub: 'Manilhas fixas e a mão valendo 2, como nas mesas de Minas.',
+      ordem: ['Q♥', 'J♥', 'K♥', 'A♥', '2♥', '3♥', '7♦', 'A♠', '7♥', '4♣'],
+      secoes: [
+        ['O jogo', [
+          'Dois jogadores (mano a mano) ou duas duplas. Quem chega a <b>12 pontos</b> primeiro vence a partida.',
+          'Cada um recebe <b>3 cartas</b>. Não tem vira: as manilhas são sempre as mesmas. A mão tem até três vazas; leva a mão quem fizer duas.',
+          'Na dupla, os parceiros sentam frente a frente e a vez anda para a direita (sentido anti-horário).',
+        ]],
+        ['A força das cartas', [
+          'As quatro <b>manilhas</b>, da mais forte para a mais fraca: <b>Zap</b> (4♣), <b>Sete-copas</b> (7♥), <b>Espadilha</b> (A♠) e <b>Sete-ouros</b> (7♦). Elas ganham de todas as outras.',
+          'Depois delas, da mais forte para a mais fraca: <b>3, 2, A, K, J, Q, 7, 6, 5, 4</b>. Fora das manilhas, o naipe não conta.',
+          'Baralho <b>limpo</b>: só Q, J, K, A, 2 e 3, mais as manilhas (27 cartas). Baralho <b>cheio</b>: entram também os 4, 5, 6 e 7 (40 cartas).',
+          'Cartas comuns do mesmo valor empatam (a vaza “cangou”).',
+        ]],
+        VAZAS,
+        ['Truco', [
+          'A mão vale <b>2</b>. Na sua vez, antes de jogar, você pode pedir <b>truco</b>: a mão passa a valer <b>4</b> se o outro aceitar.',
+          'Quem recebe o pedido aceita, corre (o outro marca o que a mão valia antes) ou aumenta: <b>seis</b> (vale 8), <b>nove</b> (vale 10) e <b>doze</b> (vale 12).',
+          'Depois de pedir, o mesmo time só pede de novo depois que o outro aumentar.',
+        ]],
+        ['Mão de dez e mão de ferro', [
+          'Quando um time chega a <b>10</b>, ele vê as cartas (os parceiros mostram um ao outro) e decide: joga valendo <b>4</b>, sem truco, ou corre e o outro marca <b>2</b>.',
+          'Se os dois times têm 10, é a <b>mão de ferro</b>: todo mundo joga no escuro, sem ver as próprias cartas, e quem levar a mão vence a partida.',
+        ]],
+        BOTS,
+      ],
+    },
+  };
 
-  function janelaRegras() {
-    const ordem = ['4♣', '5♣', '6♣', '7♣', 'Q♣', 'J♣', 'K♣', 'A♣', '2♣', '3♣'];
-    const html = `<h2>Regras do truco paulista</h2><p class="sub">As da maioria das mesas de São Paulo.</p>` +
-      REGRAS.map(([t, itens], k) => `<h3>${t}</h3>${k === 1 ? '<div class="ordem-cartas"></div>' : ''}<div class="regras-sec"><ul>${itens.map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('');
+  function janelaRegras(modo) {
+    if (!T.MODOS[modo]) modo = P && !$('#mesa').hidden ? P.modo || 'paulista' : PREF.variante;
+    const r = REGRAS[modo];
+    const abas = `<div class="segmentos abas-regras" role="tablist">${Object.entries(T.MODOS).map(([k, x]) => `<button role="tab" data-m="${k}" aria-checked="${k === modo}" aria-selected="${k === modo}">${x.nome}</button>`).join('')}</div>`;
+    const html = `<h2>${r.titulo}</h2><p class="sub">${r.sub}</p>${abas}` +
+      r.secoes.map(([t, itens], k) => `<h3>${t}</h3>${k === 1 ? '<div class="ordem-cartas"></div>' : ''}<div class="regras-sec"><ul>${itens.map(x => `<li>${Desenho.comNaipes(x)}</li>`).join('')}</ul></div>`).join('');
     const j = abrirJanela(html);
     const o = j.querySelector('.ordem-cartas');
-    ordem.forEach((t, k) => { if (k) o.append(criarEl('span', 'seta', '›')); o.append(Desenho.carta(T.deTexto(t), { pequena: true })); });
+    r.ordem.forEach((t, k) => { if (k) o.append(criarEl('span', 'seta', '›')); const e = Desenho.carta(T.deTexto(t), { pequena: true }); if (modo === 'mineiro' && k >= 6) e.classList.add('manilha'); o.append(e); });
+    j.querySelectorAll('[data-m]').forEach(b => { b.onclick = () => janelaRegras(b.dataset.m); });
   }
 
   function janelaNumeros() {
@@ -1040,7 +1112,7 @@
       ${linha('Mãos jogadas', NUM.maos)}${linha('Mãos levadas', `${NUM.maosGanhas} (${pct(NUM.maosGanhas, NUM.maos)})`)}
       ${linha('Trucos que você pediu', NUM.trucos)}${linha('Mãos levadas depois de pedir', NUM.trucosGanhos)}
       ${linha('Vezes que correram de vocês', NUM.correram)}${linha('Vezes que vocês correram', NUM.corremos)}
-      ${linha('Maior mão levada', NUM.maior ? `${NUM.maior} pontos` : '—')}${linha('Mãos de onze jogadas', `${NUM.onze.v} levadas de ${NUM.onze.p}`)}
+      ${linha('Maior mão levada', NUM.maior ? `${NUM.maior} pontos` : '—')}${linha('Mãos de onze ou de dez jogadas', `${NUM.onze.v} levadas de ${NUM.onze.p}`)}
       </div><div class="rodape"><button class="botao botao-perigo" data-a="zerar">Zerar os números</button></div>`;
     const j = abrirJanela(html);
     j.querySelector('[data-a="zerar"]').onclick = () => {
@@ -1064,7 +1136,7 @@
     j.querySelector('#m-rapido').onchange = e => { PREF.rapido = e.target.checked; salvarPref(); };
     const d = j.querySelector('#m-dicas');
     if (d) d.onchange = e => { P.dicas = e.target.checked; salvar(); memoChave = ''; render(); };
-    j.querySelector('[data-a="regras"]').onclick = janelaRegras;
+    j.querySelector('[data-a="regras"]').onclick = () => janelaRegras();
     j.querySelector('[data-a="numeros"]').onclick = janelaNumeros;
     const ini = j.querySelector('[data-a="inicio"]');
     if (ini) ini.onclick = () => { fecharJanela(); salvar(); abandonar(); mostrar('inicio'); };
@@ -1074,7 +1146,7 @@
 
   $('#b-menu').onclick = janelaMenu;
   $('#b-comecar').onclick = novaPartida;
-  $('#b-regras').onclick = janelaRegras;
+  $('#b-regras').onclick = () => janelaRegras();
   $('#b-numeros').onclick = janelaNumeros;
 
   medir();
