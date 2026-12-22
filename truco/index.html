@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#06202c">
+<title>Truco</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b3a4d'/%3E%3Crect x='8' y='5' width='16' height='22' rx='3' fill='%23fffdf6' stroke='%23e6a521' stroke-width='1.5'/%3E%3Ctext x='16' y='21.5' text-anchor='middle' font-family='Georgia' font-weight='700' font-size='14' fill='%231c1c22'%3E4%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="../caxeta/cartas.css">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="topo">
+  <a class="voltar" href="../index.html" aria-label="Voltar para os jogos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Jogos</a>
+  <div class="marca">TRUCO</div>
+  <div class="topo-dir"><div class="topo-info" id="topo-info"></div><button class="botao-icone" id="b-menu" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></div>
+</header>
+
+<main id="inicio" class="tela">
+  <section class="heroi">
+    <div class="leque-capa" id="leque-capa" aria-hidden="true"></div>
+    <h1>TRUCO</h1>
+    <p class="subtitulo">Paulista, com vira e manilha. Contra os bots.</p>
+    <div id="continuar"></div>
+  </section>
+  <section class="painel preparo" aria-label="Nova partida">
+    <h2>Nova partida</h2>
+    <div class="campo"><span class="rotulo-campo">Mesa</span><div class="modos" id="modos" role="radiogroup"></div></div>
+    <div class="campo"><span class="rotulo-campo">Baralho</span><div class="segmentos" id="baralhos" role="radiogroup"></div></div>
+    <div class="campo"><span class="rotulo-campo" id="rot-jogadores">Na mesa</span><div class="adversarios" id="jogadores"></div></div>
+    <div class="campo linha"><label class="rotulo-campo" for="meu-nome">Seu nome</label><input class="entrada" id="meu-nome" maxlength="14" autocomplete="off"></div>
+    <label class="chave"><input type="checkbox" id="dicas"><span class="chave-corpo"><b>Dicas</b><small>Mostra a sua chance na mão e sugere a carta e a resposta ao truco.</small></span></label>
+    <button class="botao botao-ouro botao-grande" id="b-comecar">Começar partida</button>
+    <div class="links"><button class="botao-texto" id="b-regras">Regras</button><button class="botao-texto" id="b-numeros">Seus números</button></div>
+  </section>
+</main>
+
+<main id="mesa" class="tela" hidden>
+  <div class="feltro" id="feltro">
+    <div class="placar" id="placar"></div>
+    <div class="vira-box" id="vira-box"></div>
+    <div class="lugares" id="lugares"></div>
+    <div class="slots" id="slots"></div>
+    <div class="grito" id="grito" aria-live="assertive"></div>
+    <div class="pergunta" id="pergunta" hidden></div>
+    <div class="faixa" id="faixa" hidden></div>
+  </div>
+  <div class="minha" id="minha">
+    <div class="eu" id="eu"></div>
+    <div class="miolo">
+      <div class="aviso" id="aviso" aria-live="polite"></div>
+      <div class="mao" id="mao" aria-label="Suas cartas"></div>
+    </div>
+    <div class="acoes" id="acoes">
+      <button class="botao botao-fantasma" id="b-coberta" aria-pressed="false" title="Jogar a próxima carta virada para baixo (C)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 7l8 10M16 7L8 17" stroke="currentColor" stroke-width="1.4" opacity=".6"/></svg><span>Coberta</span></button>
+      <button class="botao botao-truco" id="b-truco" title="Pedir truco (T)">Truco!</button>
+    </div>
+  </div>
+</main>
+
+<div class="camada" id="camada" hidden></div>
+<div class="voos" id="voos" aria-hidden="true"></div>
+
+<script src="../sinal.js"></script>
+<script src="../caxeta/regras.js"></script>
+<script src="../caxeta/figuras.js"></script>
+<script src="../caxeta/desenho.js"></script>
+<script src="../caxeta/som.js"></script>
+<script src="motor.js"></script>
+<script src="bots.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
