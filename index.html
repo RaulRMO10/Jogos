@@ -67,21 +67,27 @@
         <use href="#palito" transform="translate(506 296) rotate(168)"/><use href="#palito" transform="translate(500 318) rotate(186)"/>
       </g>
     </svg>
-    <div class="texto"><h2>Truco</h2><p>Truco paulista com vira e manilha. Mano a mano ou em dupla, com baralho limpo ou cheio.</p><p class="andou" id="p-truco"></p><span class="jogar" id="b-truco">Jogar</span></div>
+    <div class="texto"><h2>Truco</h2><p>Paulista, com vira e manilha, ou mineiro, com zap, sete copas, espadilha e sete ouros. Mano a mano ou em dupla.</p><p class="andou" id="p-truco"></p><span class="jogar" id="b-truco">Jogar</span></div>
   </a>
-  <a class="jogo feltro aranha" href="paciencia/index.html">
+  <a class="jogo feltro paciencia" href="paciencia/index.html">
     <svg class="cena" viewBox="0 0 520 330" aria-hidden="true">
-      <defs><radialGradient id="mesa-sp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#4a5fd0" stop-opacity=".5"/><stop offset="1" stop-color="#4a5fd0" stop-opacity="0"/></radialGradient></defs>
-      <ellipse cx="260" cy="175" rx="250" ry="150" fill="url(#mesa-sp)"/>
+      <defs><radialGradient id="mesa-pc" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#3dbd6e" stop-opacity=".45"/><stop offset="1" stop-color="#3dbd6e" stop-opacity="0"/></radialGradient></defs>
+      <ellipse cx="260" cy="175" rx="250" ry="150" fill="url(#mesa-pc)"/>
       <ellipse cx="260" cy="180" rx="226" ry="128" fill="none" stroke="#d8b25a" stroke-opacity=".22" stroke-width="3"/>
-      <image href="paciencia/arte/capa.webp" x="102" y="4" width="316" height="329"/>
-      <path d="M452 0v104" stroke="#fff" stroke-opacity=".5" stroke-width="1.3"/>
-      <g transform="translate(452 120)">
-        <g fill="none" stroke="#f2c14e" stroke-width="2.6" stroke-linecap="round"><path d="M-5-4Q-14-15-19-6M-6 0Q-16-4-21 4M-6 5Q-16 8-19 17M-5 9Q-12 16-13 24M5-4Q14-15 19-6M6 0Q16-4 21 4M6 5Q16 8 19 17M5 9Q12 16 13 24"/></g>
-        <ellipse cy="5" rx="7.5" ry="9.5" fill="#f2c14e"/><circle cy="-8" r="5.5" fill="#f2c14e"/><circle cx="-2.2" cy="-9" r="1.3" fill="#3a2604"/><circle cx="2.2" cy="-9" r="1.3" fill="#3a2604"/><path d="M-3 2q3 3 6 0" stroke="#c98a12" stroke-width="1.4" fill="none"/>
-      </g>
+      <image href="paciencia/arte/capa.webp" x="107" y="2" width="306" height="330"/>
     </svg>
-    <div class="texto"><h2>Paciência Spider</h2><p>Oito sequências do Rei ao Ás, com 1, 2 ou 4 naipes. Arraste, desfaça e peça dica.</p><p class="andou" id="p-paciencia"></p><span class="jogar" id="b-paciencia">Jogar</span></div>
+    <div class="texto"><h2>Paciência</h2><p>A clássica do computador: cores alternadas e quatro bases, do Ás ao Rei. Virando uma ou três, com pontos ou no Vegas.</p><p class="andou" id="p-paciencia"></p><span class="jogar" id="b-paciencia">Jogar</span></div>
+  </a>
+  <a class="jogo feltro freecell" href="freecell/index.html">
+    <svg class="cena" viewBox="0 0 520 330" aria-hidden="true">
+      <defs><radialGradient id="mesa-fc" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#d64a6e" stop-opacity=".42"/><stop offset="1" stop-color="#d64a6e" stop-opacity="0"/></radialGradient></defs>
+      <ellipse cx="260" cy="175" rx="250" ry="150" fill="url(#mesa-fc)"/>
+      <ellipse cx="260" cy="180" rx="226" ry="128" fill="none" stroke="#d8b25a" stroke-opacity=".22" stroke-width="3"/>
+      <g fill="none" stroke="#f2c14e" stroke-opacity=".55" stroke-width="2.4" stroke-dasharray="7 5"><rect x="438" y="34" width="58" height="81" rx="7"/><rect x="24" y="34" width="58" height="81" rx="7"/></g>
+      <g transform="translate(441 38) rotate(5 29 40)"><rect width="58" height="81" rx="7" fill="#fffdf6" stroke="#e6a521" stroke-width="1.6"/><text x="11" y="24" font-family="'Playfair Display', Georgia, serif" font-weight="800" font-size="20" fill="#c8102e">7</text><path d="M29 36c-5 6-11 9-11 15a6 6 0 0011 3 6 6 0 0011-3c0-6-6-9-11-15z" fill="#c8102e" transform="translate(0 4)"/></g>
+      <image href="freecell/arte/capa.webp" x="118" y="2" width="284" height="330"/>
+    </svg>
+    <div class="texto"><h2>FreeCell</h2><p>Todas as cartas abertas e quatro células livres. O mesmo milhão de jogos numerados do computador.</p><p class="andou" id="p-freecell"></p><span class="jogar" id="b-freecell">Jogar</span></div>
   </a>
 </main>
 <script src="sinal.js"></script>

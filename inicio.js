@@ -23,8 +23,12 @@
   $('p-truco').textContent = t?.partidas ? `${n(t.vitorias, 'vitória', 'vitórias')} em ${n(t.partidas, 'partida', 'partidas')} de truco.` : 'Contra bots que pedem truco e blefam.';
   if (truco && truco.campeao === null && truco.mao) $('b-truco').textContent = 'Continuar partida';
 
-  const pc = ler('paciencia.numeros.v1') || {}, spider = ler('paciencia.jogo.v1');
-  const pcJogos = [1, 2, 4].reduce((s, k) => s + (pc[k]?.jogos || 0), 0), pcVitorias = [1, 2, 4].reduce((s, k) => s + (pc[k]?.vitorias || 0), 0);
-  $('p-paciencia').textContent = pcJogos ? `${n(pcVitorias, 'vitória', 'vitórias')} em ${n(pcJogos, 'jogo', 'jogos')} de paciência.` : 'Fácil com um naipe, dura com quatro.';
-  if (spider && spider.comecou && !spider.fim) $('b-paciencia').textContent = 'Continuar jogo';
+  const pc = ler('paciencia.numeros.v2') || {}, paciencia = ler('paciencia.jogo.v2');
+  const pcJogos = [1, 3].reduce((s, k) => s + (pc[k]?.jogos || 0), 0), pcVitorias = [1, 3].reduce((s, k) => s + (pc[k]?.vitorias || 0), 0);
+  $('p-paciencia').textContent = pcJogos ? `${n(pcVitorias, 'vitória', 'vitórias')} em ${n(pcJogos, 'jogo', 'jogos')} de paciência.` : 'Arraste, clique, desfaça e peça dica.';
+  if (paciencia && paciencia.comecou && !paciencia.fim) $('b-paciencia').textContent = 'Continuar jogo';
+
+  const fc = ler('freecell.numeros.v1'), freecell = ler('freecell.jogo.v1');
+  $('p-freecell').textContent = fc?.jogos ? `${n(fc.vitorias, 'vitória', 'vitórias')} em ${n(fc.jogos, 'jogo', 'jogos')} de FreeCell.` : 'Quase todos os jogos têm solução.';
+  if (freecell && freecell.comecou && !freecell.fim) $('b-freecell').textContent = 'Continuar jogo';
 }
