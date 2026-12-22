@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#052019">
+<meta name="description" content="Caxeta contra bots: a clássica de 7 tentos ou a premiada, com prêmios e roleta.">
+<title>Caxeta</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b3f30'/%3E%3Crect x='7' y='5' width='15' height='21' rx='3' fill='%23f8f2e2' transform='rotate(-12 14 16)'/%3E%3Crect x='11' y='6' width='15' height='21' rx='3' fill='%23fffef9' stroke='%23c9962c'/%3E%3Cpath d='M18.5 11.5c-1.6 2.4-5 4.4-5 7.3 0 1.8 1.4 3 3 3 .8 0 1.5-.4 2-.9.5.5 1.2.9 2 .9 1.6 0 3-1.2 3-3 0-2.9-3.4-4.9-5-7.3z' fill='%23c8102e'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="cartas.css">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="topo">
+  <a class="voltar" href="../index.html" aria-label="Voltar para a escolha de jogos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Jogos</span></a>
+  <span class="marca">CAXETA</span>
+  <div class="topo-info" id="topo-info"></div>
+  <button class="botao-icone" id="b-menu" aria-label="Menu" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+</header>
+
+<main id="inicio" class="tela">
+  <section class="heroi">
+    <div class="leque-capa" id="leque-capa" aria-hidden="true"></div>
+    <h1>CAXETA</h1>
+    <p class="subtitulo">Contra os bots, do seu jeito.</p>
+    <div id="continuar"></div>
+  </section>
+
+  <section class="preparo painel">
+    <h2>Nova partida</h2>
+    <div class="campo">
+      <span class="rotulo-campo">Modo</span>
+      <div class="modos" id="modos" role="radiogroup" aria-label="Modo de jogo"></div>
+    </div>
+    <div class="campo">
+      <span class="rotulo-campo">Adversários</span>
+      <div class="segmentos" id="qtd" role="radiogroup" aria-label="Quantos adversários"></div>
+    </div>
+    <div class="adversarios" id="adversarios"></div>
+    <div class="campo linha">
+      <label class="rotulo-campo" for="meu-nome">Seu nome</label>
+      <input id="meu-nome" class="entrada" maxlength="14" autocomplete="off" spellcheck="false">
+    </div>
+    <label class="chave">
+      <input type="checkbox" id="dicas" checked>
+      <span class="chave-corpo"><b>Dicas</b><small>Avisa quando dá para bater, quanto falta e sugere a jogada.</small></span>
+    </label>
+    <button class="botao botao-ouro botao-grande" id="b-comecar">Começar partida</button>
+    <nav class="links">
+      <button class="botao-texto" id="b-regras">Regras</button>
+      <button class="botao-texto" id="b-premios">Prêmios</button>
+      <button class="botao-texto" id="b-numeros">Seus números</button>
+    </nav>
+  </section>
+</main>
+
+<main id="mesa" class="tela" hidden>
+  <div class="lado esq" id="lado-esq"></div>
+  <div class="fila-topo" id="fila-topo"></div>
+  <div class="lado dir" id="lado-dir"></div>
+
+  <section class="centro" id="centro">
+    <div class="pilha" id="monte" role="button" tabindex="0" aria-label="Monte: comprar uma carta"></div>
+    <div class="vira-area">
+      <div class="vira" id="vira"></div>
+      <span class="rotulo-pilha">Vira</span>
+    </div>
+    <div class="pilha" id="lixo" role="button" tabindex="0" aria-label="Lixo"></div>
+  </section>
+
+  <section class="info" id="info">
+    <div class="bloco-info" id="coringas"></div>
+    <div class="bloco-info" id="roleta"></div>
+  </section>
+
+  <div class="aviso" id="aviso" aria-live="polite"></div>
+
+  <section class="minha" id="minha">
+    <div class="eu" id="eu"></div>
+    <div class="mao" id="mao" aria-label="Sua mão"></div>
+    <div class="acoes" id="acoes">
+      <button class="botao botao-fantasma" id="b-arrumar" title="Arrumar a mão (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M4 12h16M4 18h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span id="t-arrumar">Arrumar</span></button>
+      <button class="botao botao-fantasma" id="b-dica" title="Dica (D)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Dica</span></button>
+      <button class="botao botao-fantasma" id="b-passar" hidden>Passar a vez</button>
+      <button class="botao botao-fantasma" id="b-outra" hidden>Comprar outra</button>
+      <button class="botao botao-ouro" id="b-bater" title="Bater (B)">Bater</button>
+    </div>
+  </section>
+
+  <div class="pergunta" id="pergunta" hidden role="alertdialog" aria-live="assertive"></div>
+</main>
+
+<div class="camada" id="camada" hidden></div>
+<div class="voos" id="voos" aria-hidden="true"></div>
+
+<script src="../sinal.js"></script>
+<script src="regras.js"></script>
+<script src="busca.js"></script>
+<script src="bots.js"></script>
+<script src="mesa.js"></script>
+<script src="figuras.js"></script>
+<script src="desenho.js"></script>
+<script src="som.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
