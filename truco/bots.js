@@ -3,17 +3,24 @@
 // A base é a simulação: o bot sorteia as cartas que ele não vê (centenas de vezes), joga a mão
 // até o fim em cada sorteio e conta quantas vezes o time dele leva. Com isso escolhe a carta,
 // decide se pede truco, se aceita, corre ou aumenta, e se joga a mão de onze.
-// O difícil ainda lê a mesa: quem pediu truco ou aceitou costuma ter mão boa, então os sorteios
-// em que o adversário tem mão boa pesam mais (com um desconto para o blefe). E ele blefa,
-// esconde a mão forte para deixar o outro pedir e então aumenta.
+// O médio e o difícil leem a mesa: quem pediu truco ou aceitou costuma ter mão boa, então os
+// sorteios em que o adversário tem mão boa pesam mais (com um desconto para o blefe). E eles
+// lembram de cada adversário durante a partida: se ele costuma blefar (as cartas que ele mostra
+// depois de pedir) e se costuma correr. Contra quem blefa muito, aceitam mais; contra quem corre
+// fácil, blefam mais.
+// Truco tem hora: antes de ver qualquer carta do adversário, só pedem com mão forte. O blefe é
+// raro e escolhido: depois de fazer a primeira, ou quando o adversário mostra carta fraca, e nunca
+// quando aceitar daria a partida para o outro. E tem ganância: com mão muito forte, às vezes
+// seguram para o outro pedir e então aumentam.
 const TrucoBots = (() => {
   const T = typeof Truco !== 'undefined' ? Truco : require('./motor.js');
 
+  // paciencia: quanto a mais pedem para trucar no escuro (sem ter visto carta do adversário);
+  // leitura: quanto aprendem do estilo de cada adversário (0 a 1)
   const PERFIS = {
-    facil: { nome: 'Fácil', amostras: 40, inferencia: 0, erro: 0.22, ruido: 0.12, chamar: 0.8, blefe: 0.04, margem: 0.1, aumentar: 0.93, lento: 0, onze: 0.5 },
-    medio: { nome: 'Médio', amostras: 140, inferencia: 0.5, erro: 0, ruido: 0.04, chamar: 0.7, blefe: 0.07, margem: 0.05, aumentar: 0.84, lento: 0.15, onze: 0.44 },
-    // medido em 1.600 partidas mano a mano: o difícil leva 56 a 58% contra o médio
-    dificil: { nome: 'Difícil', amostras: 360, inferencia: 1, pesoBlefe: 0.15, erro: 0, ruido: 0, chamar: 0.72, blefe: 0.13, margem: 0.02, aumentar: 0.7, lento: 0.4, onze: 0.42 },
+    facil: { nome: 'Fácil', amostras: 40, inferencia: 0, leitura: 0, erro: 0.22, ruido: 0.12, chamar: 0.8, paciencia: 0.04, blefe: 0.03, margem: 0.1, aumentar: 0.93, lento: 0, onze: 0.5 },
+    medio: { nome: 'Médio', amostras: 140, inferencia: 0.5, leitura: 0.5, erro: 0, ruido: 0.04, chamar: 0.72, paciencia: 0.07, blefe: 0.08, margem: 0.05, aumentar: 0.84, lento: 0.2, onze: 0.44 },
+    dificil: { nome: 'Difícil', amostras: 360, inferencia: 1, leitura: 1, pesoBlefe: 0.15, erro: 0, ruido: 0, chamar: 0.72, paciencia: 0.08, blefe: 0.14, margem: 0.02, aumentar: 0.7, lento: 0.45, onze: 0.42 },
   };
 
   // ---------- jogada rápida (usada dentro das simulações) ----------
@@ -89,7 +96,8 @@ const TrucoBots = (() => {
 
   // Estima a chance do meu time levar a mão. `primeira`: a carta que eu jogo agora (ou null).
   // Devolve { v, d, e } (vitória, derrota, empate) e o peso efetivo dos sorteios.
-  function estimar(v, perfil, rand, primeira = null, amostras = perfil.amostras) {
+  // `taxaBlefe(j)`: o quanto o jogador j costuma blefar (o que o bot aprendeu dele), se souber.
+  function estimar(v, perfil, rand, primeira = null, amostras = perfil.amostras, taxaBlefe = null) {
     const { n, ctx, eu } = v;
     const R = ctx.regra || T.regra(ctx.modo);
     // cartas que eu não vejo
@@ -130,7 +138,7 @@ const TrucoBots = (() => {
       for (const si of sinais) {
         const naHora = maos[si.j].concat(si.depois);
         const nota = notaMao(naHora, ctx);
-        const blefe = perfil.pesoBlefe ?? 0.18;
+        const blefe = taxaBlefe ? taxaBlefe(si.j) : perfil.pesoBlefe ?? 0.18;
         if (si.tipo === 'aceitou') w *= 0.3 + 0.7 * sig((nota - 0.5) / 0.07);
         else w *= blefe + (1 - blefe) * sig((nota - (si.valor > R.apostas[1] ? 0.68 : 0.6)) / 0.06);
       }
@@ -148,19 +156,53 @@ const TrucoBots = (() => {
     const perfil = PERFIS[nivel];
     const ruido = () => (rand() * 2 - 1) * perfil.ruido;
     let lentoNestaMao = null; // segurando mão forte para deixar o outro pedir
+    let blefeNestaMao = null; // já decidiu se blefa nesta mão
+
+    // ---------- o que ele aprende de cada adversário durante a partida ----------
+    const memo = { pediu: {}, blefou: {}, respondeu: {}, correu: {} };
+    const conta = (o, j) => o[j] || 0;
+    const BASE_BLEFE = perfil.pesoBlefe ?? 0.18, BASE_CORRE = 0.45, PRIOR = 5;
+    // quanto o jogador j costuma blefar quando pede (o que ele mostrou depois de pedir)
+    function taxaBlefe(j) {
+      const t = (conta(memo.blefou, j) + BASE_BLEFE * PRIOR) / (conta(memo.pediu, j) + PRIOR);
+      return BASE_BLEFE + (t - BASE_BLEFE) * perfil.leitura;
+    }
+    // quanto o jogador j costuma correr quando o nosso time pede
+    function taxaCorre(j) {
+      const t = (conta(memo.correu, j) + BASE_CORRE * PRIOR) / (conta(memo.respondeu, j) + PRIOR);
+      return BASE_CORRE + (t - BASE_CORRE) * perfil.leitura;
+    }
+    const est = (v, primeira = null, amostras = perfil.amostras) =>
+      estimar(v, perfil, rand, primeira, amostras, perfil.leitura ? taxaBlefe : null);
+    const adversarios = v => [...Array(v.n).keys()].filter(j => j % 2 !== v.time);
+
+    // Blefe: só no truco (não no seis em diante), uma decisão por mão, na hora certa: depois de
+    // fazer a primeira ou quando o adversário mostrou carta fraca (ou cobriu). Nunca quando,
+    // aceitando e ganhando, eles fecham a partida. Contra quem corre fácil, blefa mais.
+    function blefa(v, p, novo, eles, R) {
+      if (v.valor !== R.apostas[0] || p < 0.2 || eles + novo >= 12 || blefeNestaMao !== null) return false;
+      const f = v.ctx.forca;
+      const fezPrimeira = v.resultados[0] === v.time;
+      const fraqueza = v.jogadas.some(vz => vz.some(x => x.j % 2 !== v.time && (x.coberta || (x.c !== null && f[x.c] < v.ctx.maxima * 0.4))));
+      if (!fezPrimeira && !fraqueza) return false;
+      const adv = adversarios(v);
+      const corre = adv.reduce((s, j) => s + taxaCorre(j), 0) / adv.length;
+      blefeNestaMao = rand() < Math.min(0.6, perfil.blefe * (fezPrimeira ? 1.4 : 1) * (corre / BASE_CORRE));
+      return blefeNestaMao;
+    }
 
     // A melhor carta agora (e a chance com ela).
     function melhorJogada(v) {
       const f = v.ctx.forca;
       const cartas = [...new Set(v.mao)].sort((a, b) => f[a] - f[b]);
-      if (cartas.length === 1) return { c: cartas[0], p: chance(estimar(v, perfil, rand, cartas[0], Math.ceil(perfil.amostras / 2))) };
+      if (cartas.length === 1) return { c: cartas[0], p: chance(est(v, cartas[0], Math.ceil(perfil.amostras / 2))) };
       if (perfil.erro && rand() < perfil.erro) {
         const c = cartas[Math.floor(rand() * cartas.length)];
-        return { c, p: chance(estimar(v, perfil, rand, c, 30)) };
+        return { c, p: chance(est(v, c, 30)) };
       }
       let melhor = null;
       for (const c of cartas) {
-        const p = chance(estimar(v, perfil, rand, c));
+        const p = chance(est(v, c));
         // empate de chance: fica com a menor (guarda a força)
         if (!melhor || p > melhor.p + 0.015) melhor = { c, p };
       }
@@ -192,22 +234,21 @@ const TrucoBots = (() => {
         const atual = v.valor, novo = T.proximoValor(atual, v.ctx.modo);
         if (!novo) return false;
         const [nos, eles] = [v.pontos[v.time], v.pontos[1 - v.time]];
-        const p = chance(estimar(v, perfil, rand)) + ruido();
-        let limiar = perfil.chamar + (novo > R.apostas[1] ? 0.06 : 0);
+        const p = chance(est(v)) + ruido();
+        // no escuro (sem ter visto carta nenhuma do adversário nesta mão), só com mão forte
+        const viuAlgo = v.jogadas.some(vz => vz.some(x => x.j % 2 !== v.time && x.c !== null));
+        let limiar = perfil.chamar + (novo > R.apostas[1] ? 0.06 : 0) + (viuAlgo ? 0 : perfil.paciencia);
         if (eles + novo >= 12 && nos + novo < 12) limiar += 0.06; // se aceitarem e eu perder, acabou
         if (nos + novo >= 12) limiar -= 0.04; // ganhando, acabou a partida
         if (p >= limiar) {
-          // mão muito forte no começo: às vezes segura para o outro pedir e então aumenta
+          // ganância: mão muito forte no começo, às vezes segura para o outro pedir e então aumenta
           if (atual === R.apostas[0] && v.vaza === 0 && p > 0.86) {
             if (lentoNestaMao === null) lentoNestaMao = rand() < perfil.lento;
             if (lentoNestaMao) return false;
           }
           return true;
         }
-        // blefe: mais provável depois de fazer a primeira, e nunca com a mão perdida de vez
-        const fezPrimeira = v.resultados[0] === v.time;
-        const fator = fezPrimeira ? 1.6 : v.vaza === 0 ? 0.6 : 0.8;
-        return p > 0.22 && atual === R.apostas[0] && rand() < perfil.blefe * fator;
+        return blefa(v, p, novo, eles, R);
       },
 
       // Responde a um pedido: 'aceita', 'corre' ou 'aumenta'.
@@ -216,7 +257,7 @@ const TrucoBots = (() => {
         const atual = v.valor, novo = v.aposta.valor;
         const [nos, eles] = [v.pontos[v.time], v.pontos[1 - v.time]];
         if (eles + atual >= 12) return 'aceita'; // correr entrega a partida
-        const r = estimar(v, perfil, rand);
+        const r = est(v);
         const p = chance(r) + ruido();
         let limiar = (novo - atual) / (2 * novo) + perfil.margem;
         if (nos + novo >= 12) limiar -= 0.05;
@@ -231,7 +272,7 @@ const TrucoBots = (() => {
       onze(v) {
         const R = v.ctx.regra || T.regra(v.ctx.modo);
         const eles = v.pontos[1 - v.time], vale = R.valorEspecial, corre = R.apostas[0];
-        const p = chance(estimar(v, perfil, rand)) + ruido();
+        const p = chance(est(v)) + ruido();
         let limiar = perfil.onze;
         if (eles + vale >= 12 && eles + corre < 12) limiar += 0.1; // perdendo, eles fecham
         if (eles + corre >= 12) limiar = 0; // correr dá a partida para eles
@@ -239,9 +280,32 @@ const TrucoBots = (() => {
       },
 
       // Chance atual (para o sinal ao parceiro e para as dicas).
-      chance(v, amostras) { return chance(estimar(v, perfil, rand, null, amostras || perfil.amostras)); },
+      chance(v, amostras) { return chance(est(v, null, amostras || perfil.amostras)); },
 
-      novaMao() { lentoNestaMao = null; },
+      novaMao() { lentoNestaMao = null; blefeNestaMao = null; },
+
+      // No fim de cada mão, olhando só o que ficou à vista: quem pediu e o que mostrou depois
+      // (carta fraca = blefe), e como cada um respondeu aos nossos pedidos.
+      aprender(v) {
+        if (!perfil.leitura || !v || !v.eventos) return;
+        const ev = v.eventos;
+        ev.forEach((e, k) => {
+          if (e.j === undefined || (e.tipo !== 'pediu' && e.tipo !== 'aumentou')) return;
+          if (e.j % 2 !== v.time) {
+            const depois = ev.slice(k + 1).filter(x => x.tipo === 'jogou' && x.j === e.j && x.c !== null && !x.coberta).map(x => x.c);
+            if (!depois.length) return; // a mão acabou antes de ele mostrar alguma carta
+            memo.pediu[e.j] = conta(memo.pediu, e.j) + 1;
+            if (notaMao(depois, v.ctx) < 0.5) memo.blefou[e.j] = conta(memo.blefou, e.j) + 1;
+          } else {
+            const r = ev.slice(k + 1).find(x => x.tipo === 'aceitou' || x.tipo === 'correu' || x.tipo === 'aumentou');
+            if (!r || r.j === undefined || r.j % 2 === v.time) return;
+            memo.respondeu[r.j] = conta(memo.respondeu, r.j) + 1;
+            if (r.tipo === 'correu') memo.correu[r.j] = conta(memo.correu, r.j) + 1;
+          }
+        });
+      },
+      // o que ele já sabe de um adversário (para testes e para a tela)
+      leitura: j => ({ blefe: taxaBlefe(j), corre: taxaCorre(j), pedidos: conta(memo.pediu, j), respostas: conta(memo.respondeu, j) }),
     };
   }
 

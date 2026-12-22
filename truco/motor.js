@@ -302,7 +302,8 @@ const Truco = (() => {
     M.fase = 'fim';
     M.aposta = null;
     const antes = P.pontos.slice();
-    if (time !== null && time !== undefined) P.pontos[time] = Math.min(P.pontos[time] + pontos, 99);
+    // a partida é de 12: quem chega lá ganha, e o placar para no 12 (não fica 20 a 6)
+    if (time !== null && time !== undefined) P.pontos[time] = Math.min(P.pontos[time] + pontos, META);
     M.resultado = { time: time ?? null, pontos: time === null || time === undefined ? 0 : pontos, motivo, quem, antes };
     if (P.pontos[0] >= META || P.pontos[1] >= META) P.campeao = P.pontos[0] >= META ? 0 : 1;
     // na mão de ferro quem leva a mão leva a partida

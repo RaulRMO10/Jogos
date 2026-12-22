@@ -283,6 +283,8 @@
   }
 
   async function iniciarMao() {
+    // os bots aprendem com o que ficou à vista na mão que acabou (quem blefou, quem correu)
+    if (P.mao && P.mao.fase === 'fim') bots.forEach((b, j) => b && b.aprender(T.visao(P, j)));
     T.novaMao(P);
     bots.forEach(b => b && b.novaMao());
     naMesa = []; selecionada = null; cobrir = false; destaque = null;
