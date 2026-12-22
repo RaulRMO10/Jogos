@@ -13,16 +13,26 @@ class Tabuleiro {
     this.raiz = raiz; this.casas = {};
     for (let i = 0; i < 64; i++) { const b = document.createElement('button'); b.type = 'button'; b.className = 'casa'; b.tabIndex = -1; this.elCasas.append(b); }
     this.arrumaCasas();
-    raiz.addEventListener('pointerdown', e => this.pega(e));
-    raiz.addEventListener('contextmenu', e => e.preventDefault());
-    raiz.addEventListener('mousedown', e => e.preventDefault()); // clicar não rouba o foco do teclado
-    addEventListener('pointermove', e => this.move(e));
-    addEventListener('pointerup', e => this.solta(e));
-    addEventListener('pointercancel', () => this.largaArraste());
+    this.ouvintes = [];
+    const ouve = (alvo, ev, f) => { alvo.addEventListener(ev, f); this.ouvintes.push([alvo, ev, f]); };
+    ouve(raiz, 'pointerdown', e => this.pega(e));
+    ouve(raiz, 'contextmenu', e => e.preventDefault());
+    ouve(raiz, 'mousedown', e => e.preventDefault()); // clicar não rouba o foco do teclado
+    ouve(window, 'pointermove', e => this.move(e));
+    ouve(window, 'pointerup', e => this.solta(e));
+    ouve(window, 'pointercancel', () => this.largaArraste());
     this.elCasas.addEventListener('keydown', e => this.tecla(e));
     // Imagem do tamanho certo para esta tela: encolher demais deixa as bordas serrilhadas.
     const mede = () => { const px = ((raiz.clientWidth * devicePixelRatio) / 1.11 / 8) * 1.08; if (!px) return; raiz.dataset.nitidez = px <= 66 ? 'p' : px <= 132 ? 'm' : 'g'; raiz.dataset.fundo = px <= 82 ? 'p' : 'g'; };
-    new ResizeObserver(mede).observe(raiz); mede();
+    this.ro = new ResizeObserver(mede); this.ro.observe(raiz); mede();
+  }
+  // ---------- troca entre o plano e o 3D ----------
+  estado() { return { cor: this.cor, fen: this.fen, quem: this.quem, ultimo: this.ultimo, marcas: this.marcas, setas: this.setasV }; }
+  restaura(s) { this.girar(s.cor); this.mostrar(s.fen, { quem: s.quem, ultimo: s.ultimo, anima: false }); this.marcar(s.marcas); this.setas(s.setas); }
+  destruir() {
+    this.largaArraste(); this.fechaPromo(); this.ro.disconnect();
+    for (const [a, ev, f] of this.ouvintes) a.removeEventListener(ev, f);
+    this.raiz.classList.remove('tabuleiro'); delete this.raiz.dataset.nitidez; delete this.raiz.dataset.fundo; this.raiz.replaceChildren();
   }
   // coluna e linha na tela (0 a 7, de cima para baixo) e a volta
   xy(casa) { const c = casa.charCodeAt(0) - 97, l = 8 - casa[1]; return this.cor === 'w' ? [c, l] : [7 - c, 7 - l]; }
@@ -148,7 +158,7 @@ class Tabuleiro {
       b.classList.toggle('ultimo', !!this.ultimo?.includes(c));
       b.classList.toggle('xeque', c === reiEmXeque);
       b.classList.toggle('sel', c === this.sel);
-      const alvo = this.sel && this.legais.some(m => m.from === this.sel && m.to === c);
+      const alvo = this.mostraDicas !== false && this.sel && this.legais.some(m => m.from === this.sel && m.to === c);
       b.classList.toggle('alvo', !!alvo && !this.jogo.get(c)); b.classList.toggle('alvo-cheio', !!alvo && !!this.jogo.get(c));
       b.dataset.marca = this.marcas[c] || '';
     }

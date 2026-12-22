@@ -180,7 +180,7 @@ dialog { border: 0; border-radius: 16px; padding: 22px 24px; max-width: min(520p
 @media (max-width: 1080px) and (min-width: 901px) { .topo { gap: 8px; padding-inline: 14px; } #nav a { padding: 8px 9px; } button.bt-som span { display: none; } }
 @media (min-width: 901px) { .so-cel { display: none; } }
 @media (max-width: 900px) {
-  #troca-tab { display: none; }
+
   :root { --topo: 98px; --tab: min((100vw - 58px) / 1.11, max(270px, (100dvh - 270px) / 1.11)); }
   .topo { flex-wrap: wrap; gap: 0 8px; padding: 6px 10px 14px; align-content: center; } .marca { flex: 1; font-size: 19px; } .marca .pc { width: 36px; margin: -4px -4px 0 -6px; } .bt-som { min-height: 40px; } button.bt-som span { display: none; } button.bt-som[aria-pressed=false] svg { opacity: .55; }
   #nav { order: 3; flex: 1 0 100%; gap: 0; justify-content: space-between; } #nav a { padding: 7px 1.6vw; font-size: clamp(12.5px, 3.55vw, 15px); } #nav b { margin-left: 3px; min-width: 16px; padding: 0 4px; }
@@ -201,3 +201,119 @@ dialog { border: 0; border-radius: 16px; padding: 22px 24px; max-width: min(520p
 @media (max-width: 385px) { .marca { font-size: 17px; gap: 3px; } .marca .pc { width: 30px; } .bt-som { padding-inline: 6px; font-size: 14px; } }
 @media (max-width: 900px) and (max-height: 560px) { [data-tela=revisao] .lado-tab { position: static; } html { scroll-padding-top: 0 !important; } }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
+
+/* ---------- tabuleiro em 3D ---------- */
+#tab.t3d { padding: 0; width: calc(var(--tab) * 1.11); height: calc(var(--tab) * 1.11); background: none; box-shadow: none; border-radius: 0; }
+.t3d-tela { display: block; width: 100%; height: 100%; touch-action: none; }
+.t3d .t3d-tela.levando, .t3d .t3d-tela.girando { cursor: grabbing !important; }
+.t3d:focus-visible { outline: 2px solid #f0c46a99; outline-offset: 2px; box-shadow: none; border-radius: 14px; }
+.t3d .tb-promo { margin: 0; width: auto; }
+
+/* =====================================================================
+   Tema "clube": escuro e quente, para os tabuleiros de madeira e mármore.
+   O tema azulejo (acima) continua sendo o padrão quando o tabuleiro é o azulejo.
+   ===================================================================== */
+[data-visual=clube] {
+  --fundo: #16110d; --carta: #211a15; --tinta: #f3e9d9; --suave: #b6a68f; --linha: #3b3027; --claro: #2e251e;
+  --cobalto: #dcaa52; --fundo-esc: #b98a3a; --amarelo: #f0c46a; --ouro: #dcaa52; --ouro-esc: #1b130c;
+  --pf-terno: #6e2430; --pf-gravata: #e2b04f; --pf-cara: #fbf3e6; --pf-traco: #4a3324; --pf-focinho: #ecdcc4; --pf-crina: #6b432a; --pf-olho: #2a1b12; --pf-oculos: #d2a03c;
+  --serifa: Georgia, Cambria, 'Times New Roman', serif;
+  color-scheme: dark;
+}
+[data-visual=clube] body, body[data-visual=clube] {
+  background: radial-gradient(ellipse 70% 80% at 32% 46%, var(--fundo3d-a, #3b2b1f) 0%, var(--fundo3d-b, #120c08) 72%) fixed, var(--fundo3d-b, #120c08);
+}
+[data-visual=clube] h1, [data-visual=clube] h2, [data-visual=clube] legend, [data-visual=clube] .abertura, [data-visual=clube] .cand-cab b { font-family: var(--serifa); font-weight: 700; letter-spacing: .1px; }
+
+
+/* topo */
+[data-visual=clube] .topo { background: linear-gradient(#1a1410ee, #120d0aee); padding-bottom: 0; border-bottom: 1px solid #3a2e24; box-shadow: 0 10px 30px -18px #000; backdrop-filter: blur(6px); }
+[data-visual=clube] .topo::after { height: 1px; background: linear-gradient(90deg, #dcaa5200, #dcaa5299 30%, #dcaa5299 70%, #dcaa5200); border: 0; inset: auto 0 -1px; }
+[data-visual=clube] .marca { color: #f6e7c8; font: 700 21px var(--serifa); letter-spacing: .2px; }
+[data-visual=clube] #nav a { color: #d6c7b0; font-weight: 700; } [data-visual=clube] #nav a:hover { background: #ffffff10; color: #fff; }
+[data-visual=clube] #nav a[aria-current] { background: none; color: var(--ouro); box-shadow: inset 0 -2px 0 var(--ouro); border-radius: 0; }
+[data-visual=clube] #nav b { background: var(--ouro); color: var(--ouro-esc); }
+[data-visual=clube] .bt-som { color: #d6c7b0; } [data-visual=clube] .bt-som:hover { background: #ffffff10; color: #fff; }
+
+/* jogadores e barra */
+[data-visual=clube] .jogador { color: var(--tinta); }
+[data-visual=clube] .bolinha { border-color: #cdbb9f; background: #f4e7d0; } [data-visual=clube] .bolinha.b { background: #1a120c; }
+[data-visual=clube] .capt em { color: var(--ouro); }
+[data-visual=clube] .barra { background: #120d0a; box-shadow: 0 0 0 1px #4a3a2c, 0 8px 20px -10px #000; border-radius: 7px; }
+[data-visual=clube] .barra i { background: linear-gradient(90deg, #f6ead3, #e6d5b6); }
+[data-visual=clube] .barra span { color: #1b130c; } [data-visual=clube] .barra.pretas span { color: #f3e9d9; }
+
+/* professor e painel */
+[data-visual=clube] .balao { background: #261e18; border: 1px solid #4a3a2c; box-shadow: 0 12px 30px -18px #000; }
+[data-visual=clube] .balao::before { background: #261e18; border-color: #4a3a2c; border-width: 0 0 1px 1px; }
+[data-visual=clube] .selo i { color: #17120e; }
+[data-visual=clube] .corpo { background: #1e1813e8; border-color: #3b3027; box-shadow: 0 18px 40px -26px #000; }
+[data-visual=clube] .bt { background: #261e18; color: #efe2cb; border: 1px solid #5c4836; }
+[data-visual=clube] .bt:hover { background: #31271f; border-color: #7a6046; }
+[data-visual=clube] .bt.forte { background: linear-gradient(#e6b85e, #cf9b42); color: #1b130c; border-color: #e6b85e; box-shadow: 0 6px 16px -8px #dcaa52aa; }
+[data-visual=clube] .bt.forte:hover { background: linear-gradient(#f0c46a, #d9a54a); }
+[data-visual=clube] .bt:disabled { background: #211a15; color: #7d6d5a; border-color: #3b3027; box-shadow: none; }
+[data-visual=clube] .niveis label { border: 1px solid #3b3027; background: #241d17; }
+[data-visual=clube] .niveis label:hover { background: #2c231c; border-color: #5c4836; }
+[data-visual=clube] .niveis label b { background: #33291f; color: var(--ouro); }
+[data-visual=clube] .niveis label:has(:checked) { background: linear-gradient(#e6b85e, #cf9b42); border-color: #e6b85e; color: #1b130c; }
+[data-visual=clube] .niveis label:has(:checked) b { background: #1b130c; color: var(--ouro); }
+[data-visual=clube] .segm label { border: 1px solid #5c4836; margin-left: -1px; color: #d6c7b0; }
+[data-visual=clube] .segm label:has(:checked) { background: linear-gradient(#e6b85e, #cf9b42); color: #1b130c; border-color: #e6b85e; position: relative; }
+[data-visual=clube] fieldset label:has(:focus-visible) { outline-color: var(--amarelo); }
+
+/* lances, análise e gráficos */
+[data-visual=clube] .lances li:nth-child(odd) { background: #ffffff07; }
+[data-visual=clube] .lances button:hover { background: #ffffff12; }
+[data-visual=clube] .lances button[aria-current] { background: var(--ouro); color: var(--ouro-esc); }
+[data-visual=clube] .notas button[aria-current] { background: var(--ouro); color: var(--ouro-esc); }
+[data-visual=clube] .av { background: #352b22; color: var(--tinta); } [data-visual=clube] .av.pos { background: #1d3a2b; color: #7fe0a8; } [data-visual=clube] .av.neg { background: #45222a; color: #ff9aa9; }
+[data-visual=clube] .notas .var { background: #2a2119; border-left-color: var(--ouro); }
+[data-visual=clube] .cands .feito { background: #2a2119; }
+[data-visual=clube] .cand:hover, [data-visual=clube] .cand:focus-visible, [data-visual=clube] .momentos button:hover, [data-visual=clube] .lista a:hover, [data-visual=clube] .cont button:hover, [data-visual=clube] .notas button:hover { background: #ffffff10; color: var(--tinta); }
+[data-visual=clube] .abas [aria-selected=true] { color: var(--ouro); border-color: var(--ouro); } [data-visual=clube] .abas button:hover { background: #ffffff0c; }
+[data-visual=clube] .pulsa { background: var(--ouro); }
+[data-visual=clube] .grade { stroke: #3a2f26; } [data-visual=clube] .grade.meio { stroke: #6b5643; }
+[data-visual=clube] .linha { stroke: var(--ouro); } [data-visual=clube] .area { fill: #dcaa5224; } [data-visual=clube] .ponto { fill: var(--ouro); }
+[data-visual=clube] .bola, [data-visual=clube] .ponto { stroke: #17120e; } [data-visual=clube] .cursor { stroke: var(--tinta); }
+[data-visual=clube] .dica-graf, [data-visual=clube] .aviso { background: #f3e9d9; color: #17120e; box-shadow: 0 12px 30px -10px #000; }
+[data-visual=clube] .momentos u, [data-visual=clube] .lista .feita, [data-visual=clube] .res.v { color: #52d394; } [data-visual=clube] .res.d, [data-visual=clube] .erro-form { color: #ff7186; }
+[data-visual=clube] .andou i { border-color: #6b5643; } [data-visual=clube] .andou .meio { background: #6b5643; } [data-visual=clube] .andou .ok { background: var(--ouro); border-color: #a77b2c; }
+[data-visual=clube] .trilho i, [data-visual=clube] .bv, [data-visual=clube] .lg-v, [data-visual=clube] .lg-linha { background: var(--ouro); fill: var(--ouro); } [data-visual=clube] .bn, [data-visual=clube] .lg-n { fill: #6b5643; background: #6b5643; }
+[data-visual=clube] .quadro { background: #1e1813e8; border-color: #3b3027; }
+[data-visual=clube] .tb-promo { background: #2a2119; box-shadow: 0 0 0 2px var(--ouro), 0 14px 30px #000a; }
+[data-visual=clube] .tb-promo button { background: #2a2119; } [data-visual=clube] .tb-promo button:hover, [data-visual=clube] .tb-promo button:focus-visible { background: #4a3a2a; }
+[data-visual=clube] dialog { background: #221b16; color: var(--tinta); box-shadow: 0 0 0 1px #4a3a2c, 0 30px 80px #000c; }
+[data-visual=clube] dialog::backdrop { background: #0a0705b3; backdrop-filter: blur(3px); }
+[data-visual=clube] textarea { background: #17120e; color: var(--tinta); border-color: #3b3027; }
+[data-visual=clube] :focus-visible { box-shadow: 0 0 0 2px #17120e; }
+[data-visual=clube] .azulejinho { border-radius: 2px; box-shadow: none; }
+
+/* ---------- tabuleiro 3D mais largo: a mesa em perspectiva é mais larga que alta ---------- */
+:root { --tab3a: calc(var(--tab) * 1.11); --tab3l: min(var(--tab3a) * 1.26, 100vw - 612px); }
+#tab.t3d { width: var(--tab3l); height: var(--tab3a); }
+.lado-tab:has(.t3d) .jogador { width: var(--tab3l); }
+
+/* ---------- janela de aparência ---------- */
+.dlg-ap { display: flex; flex-direction: column; gap: 4px; } .dlg-ap fieldset { margin-top: 10px; }
+dialog:has(.dlg-ap) { max-width: min(640px, 100vw - 24px); }
+.temas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tema-op { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; align-items: center; column-gap: 10px; padding: 9px 10px; border: 1px solid var(--linha); border-radius: 12px; cursor: pointer; }
+.tema-op:hover { border-color: var(--suave); } .tema-op:has(:checked) { border-color: var(--cobalto); box-shadow: 0 0 0 1px var(--cobalto), 0 8px 20px -12px var(--cobalto); }
+.tema-op b { font-size: 15px; line-height: 1.15; } .tema-op small { grid-column: 2; color: var(--suave); font-size: 13px; line-height: 1.2; }
+.amostra { grid-row: span 2; width: 40px; height: 40px; border-radius: 7px; border: 4px solid var(--m); background: conic-gradient(var(--b) 0 25%, var(--a) 0 50%, var(--b) 0 75%, var(--a) 0) 0 0 / 50% 50%; box-shadow: 0 3px 8px -3px #0009; }
+.chaves { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.chave { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; }
+.chave input { width: 20px; height: 20px; accent-color: var(--cobalto); margin: 0; flex: none; }
+.volume { display: flex; align-items: center; gap: 12px; font-weight: 600; padding-left: 30px; } .volume input { flex: 1; max-width: 260px; accent-color: var(--cobalto); } .volume.apagado { opacity: .45; }
+.motor-info { margin: 14px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--claro); color: var(--suave); font-size: 14px; }
+@media (max-width: 600px) { .temas { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 900px) {
+  :root { --tab3l: min(100vw - 58px, var(--tab3a) * 1.15); }
+  [data-visual=clube] .topo { padding-bottom: 8px; }
+  [data-visual=clube] #nav a[aria-current] { box-shadow: inset 0 -2px 0 var(--ouro); }
+}
+@media (max-width: 900px) {
+  .topo a.bt-som span { display: none; }
+  #tab.t3d { height: calc(var(--tab3l) * 0.8); }
+}

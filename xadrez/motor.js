@@ -25,19 +25,40 @@ function sorteiaLance(linhas, legais, nivel, acaso = Math.random) {
 }
 
 const Motor = (() => {
+  // Servido com isolamento (servidor.mjs ou Vercel), o Stockfish usa vários núcleos. Aberto direto do disco, usa a versão de um núcleo embutida no arquivo.
+  const rapido = () => self.crossOriginIsolated && /^https?:$/.test(location.protocol) && typeof SharedArrayBuffer !== 'undefined';
+  const nucleos = Math.max(2, navigator.hardwareConcurrency || 4);
+  let embutido = null;
+  // O motor de um núcleo pesa 9,7 MB: só baixa se for preciso.
+  const carregaEmbutido = () => (embutido ||= window.STOCKFISH ? Promise.resolve() : new Promise((ok, erro) => { const s = document.createElement('script'); s.src = 'lib/stockfish.js'; s.onload = ok; s.onerror = erro; document.head.append(s); }));
   class Cerebro {
-    constructor() { this.fila = []; this.atual = null; this.quebrado = false; }
+    constructor(parte, hash) { this.parte = parte; this.hash = hash; this.fila = []; this.atual = null; this.quebrado = false; this.espera = []; }
+    get fios() { return this.rapido ? Math.max(1, Math.min(12, Math.round(nucleos * this.parte))) : 1; }
     liga() {
-      if (this.k) return;
-      // Pelo arquivo local o navegador não deixa buscar o .wasm, então ele já vai embutido.
-      const pre = '{const b=atob("' + STOCKFISH.wasm + '"),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);self.fetch=()=>Promise.resolve(new Response(u,{headers:{"Content-Type":"application/wasm"}}))}\n';
-      const url = URL.createObjectURL(new Blob([pre, STOCKFISH.js], { type: 'text/javascript' }));
-      this.k = new Worker(url + '#motor.wasm');
-      this.k.onmessage = e => String(e.data).split('\n').forEach(l => this.ouve(l.trim()));
-      this.k.onerror = () => { this.quebrado = true; this.limpa(true); Motor.aoFalhar?.(); };
-      this.k.postMessage('uci');
-      this.k.postMessage('setoption name Hash value 32');
+      if (this.k || this.ligando) return;
+      this.rapido = Motor.rapido && rapido();
+      if (this.rapido) return this.abre(new Worker('lib/sf/stockfish-18-lite.js'));
+      this.ligando = true;
+      carregaEmbutido().then(() => {
+        // Pelo arquivo local o navegador não deixa buscar o .wasm, então ele já vai embutido.
+        const pre = '{const b=atob("' + STOCKFISH.wasm + '"),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);self.fetch=()=>Promise.resolve(new Response(u,{headers:{"Content-Type":"application/wasm"}}))}\n';
+        const url = URL.createObjectURL(new Blob([pre, STOCKFISH.js], { type: 'text/javascript' }));
+        this.ligando = false; this.abre(new Worker(url + '#motor.wasm'));
+      }, () => this.falhou());
     }
+    abre(k) {
+      this.k = k; this.pronto = false;
+      k.onmessage = e => String(e.data).split('\n').forEach(l => this.ouve(l.trim()));
+      k.onerror = () => {
+        // O motor de vários núcleos não abriu: volta para o de um núcleo sem perder o pedido em andamento.
+        if (this.rapido && !this.pronto) { k.terminate(); this.k = null; Motor.rapido = false; if (this.atual) { this.fila.unshift(this.atual); this.atual = null; } this.espera = []; this.liga(); this.anda(); return; }
+        this.falhou();
+      };
+      for (const m of ['uci', `setoption name Hash value ${this.rapido ? this.hash : 32}`, ...(this.rapido ? [`setoption name Threads value ${this.fios}`] : []), 'isready']) k.postMessage(m);
+      this.espera.splice(0).forEach(m => k.postMessage(m));
+    }
+    falhou() { this.quebrado = true; this.ligando = false; this.limpa(true); Motor.aoFalhar?.(); }
+    envia(m) { if (this.k) this.k.postMessage(m); else this.espera.push(m); }
     // aoMudar recebe as linhas a cada volta completa do motor, para quem quer ver a análise crescendo.
     // serve() diz se a resposta ainda interessa: pedido velho sai da fila sem gastar tempo.
     pede(fen, go, mpv = 1, opcoes = [], aoMudar = null, serve = null) {
@@ -49,25 +70,26 @@ const Motor = (() => {
       while (this.fila[0]?.serve && !this.fila[0].serve()) this.fila.shift().ok(null);
       if (!this.fila.length) return;
       const p = (this.atual = this.fila.shift());
-      p.linhas = [];
-      for (const m of ['setoption name MultiPV value ' + p.mpv, ...p.opcoes, 'position fen ' + p.fen, 'go ' + p.go]) this.k.postMessage(m);
+      p.linhas = []; p.t = 0;
+      for (const m of ['setoption name MultiPV value ' + p.mpv, ...p.opcoes, 'position fen ' + p.fen, 'go ' + p.go]) this.envia(m);
     }
     ouve(l) {
+      if (l === 'readyok') { this.pronto = true; return; }
       const p = this.atual;
       if (!p) return;
       const m = l.match(/^info depth (\d+) .*?multipv (\d+) score (cp|mate) (-?\d+)(?! (?:lower|upper)bound).*? pv (.+)/);
-      if (m) p.linhas[m[2] - 1] = { d: +m[1], cp: m[3] === 'cp' ? +m[4] : null, mate: m[3] === 'mate' ? +m[4] : null, pv: m[5].split(' ').slice(0, 12) };
+      if (m) { this.pronto = true; p.linhas[m[2] - 1] = { d: +m[1], cp: m[3] === 'cp' ? +m[4] : null, mate: m[3] === 'mate' ? +m[4] : null, pv: m[5].split(' ').slice(0, 12) }; }
       if (m && p.aoMudar && !p.solto && p.linhas.length >= +m[2] && !p.linhas.slice(+m[2]).some(Boolean) && +m[1] >= 6 && p.linhas.every(x => x && x.d === +m[1]) && performance.now() - (p.t || 0) > 140) { p.t = performance.now(); p.aoMudar(p.linhas.slice()); }
-      if (l.startsWith('bestmove')) { this.atual = null; p.ok(p.solto ? null : { linhas: p.linhas.filter(Boolean), lance: l.split(' ')[1] }); this.anda(); }
+      if (l.startsWith('bestmove')) { this.pronto = true; this.atual = null; p.ok(p.solto ? null : { linhas: p.linhas.filter(Boolean), lance: l.split(' ')[1] }); this.anda(); }
     }
     limpa(tudo) {
       this.fila.splice(0).forEach(p => p.ok(null));
       if (!this.atual) return;
       this.atual.solto = true;
-      if (tudo) { this.atual.ok(null); this.atual = null; } else this.k.postMessage('stop');
+      if (tudo) { this.atual.ok(null); this.atual = null; } else this.envia('stop');
     }
   }
-  const analista = new Cerebro(), rival = new Cerebro(), memoria = new Map();
+  const analista = new Cerebro(0.5, 128), rival = new Cerebro(0.375, 64), memoria = new Map();
 
   // Análise de uma posição: [{ cp|mate, pv }] do ponto de vista de quem joga. Guarda o resultado para não repetir.
   function analisar(fen, { ms = 1000, linhas = 2, serve } = {}) {
@@ -81,7 +103,7 @@ const Motor = (() => {
   // Análise ao vivo para explorar: os melhores lances de uma posição, melhorando enquanto você olha.
   // Usa o cérebro do adversário, que fica parado fora da partida. Uma posição por vez: pedir outra cancela a anterior.
   const vivos = new Map();
-  function aoVivo(fen, aoMudar, { linhas = 4, ms = 7000, prof = 20 } = {}) {
+  function aoVivo(fen, aoMudar, { linhas = 4, ms = 7000, prof = analista.rapido ? 26 : 20 } = {}) {
     rival.limpa();
     const pronto = vivos.get(fen);
     if (pronto) aoMudar(pronto.linhas, pronto.fim);
@@ -101,6 +123,8 @@ const Motor = (() => {
   }
   // Defesa mais teimosa possível, para os finais das lições.
   const defender = fen => rival.pede(fen, 'depth 14 movetime 400', 1, ['setoption name UCI_LimitStrength value false']).then(r => r?.lance);
-  return { analisar, aoVivo, jogar, defender, parar: () => rival.limpa(), limpar: () => { analista.limpa(); rival.limpa(); }, ligar: () => { analista.liga(); rival.liga(); }, aoFalhar: null };
+  return { rapido: true, analisar, aoVivo, jogar, defender, parar: () => rival.limpa(), limpar: () => { analista.limpa(); rival.limpa(); }, ligar: () => { analista.liga(); rival.liga(); }, aoFalhar: null,
+    // Para mostrar na tela: quantos núcleos cada cérebro usa.
+    get nucleos() { return analista.k ? analista.fios + (rival.k ? rival.fios : 0) : 0; } };
 })();
 if (typeof module !== 'undefined') module.exports = { NIVEIS, sorteiaLance };

@@ -75,10 +75,10 @@ const Jogar = {
     const segm = (nome, rot, itens, atual, cls = '') => `<fieldset class="segm linha-f ${cls}"><legend>${rot}</legend><div>${itens.map(([v, t]) => `<label><input type="radio" name="${nome}" value="${v}" ${v === atual ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`;
     const c = App.corpo(`<fieldset class="niveis"><legend>${extra ? 'Jogar desta posição contra' : 'Escolha o adversário'}</legend><div>${NIVEIS.map((n, i) => `<label><input type="radio" name="nivel" value="${i + 1}" ${i + 1 === d.nivel ? 'checked' : ''}><b>${i + 1}</b><span>${n.nome}</span></label>`).join('')}</div></fieldset><p class="sobre" id="sobre-nivel"></p>
       ${extra ? '' : segm('cor', 'Suas peças', [['w', 'Brancas'], ['b', 'Pretas'], ['s', 'Sorteio']], d.cor)}${segm('modo', 'Professor', Object.entries(MODOS).map(([k, m]) => [k, m.nome]), d.modo)}<p class="sobre" id="sobre-modo"></p>
-      ${segm('tabuleiro', 'Tabuleiro', [['azulejo', 'Azulejo'], ['madeira', 'Madeira']], d.tabuleiro, 'so-cel')}`);
+`);
     const conta = () => { const q = placar[d.nivel - 1]; $('#sobre-nivel').textContent = NIVEIS[d.nivel - 1].texto + (q.n ? ` Você ganhou ${q.v} de ${q.n}.` : ''); $('#sobre-modo').textContent = MODOS[d.modo].texto; };
     conta();
-    c.onchange = e => { const t = e.target; d[t.name] = t.name === 'nivel' ? +t.value : t.value; Dados.gravar(); conta(); if (t.name === 'tabuleiro') App.tabuleiro(); if (t.name === 'cor' && t.value !== 's') App.tab.girar(t.value); };
+    c.onchange = e => { const t = e.target; d[t.name] = t.name === 'nivel' ? +t.value : t.value; Dados.gravar(); conta(); if (t.name === 'cor' && t.value !== 's') App.tab.girar(t.value); };
     App.acoes([{ t: 'Começar partida', principal: true, id: 'comecar', f: () => this.comecar({ ...(extra || {}), nivel: d.nivel, modo: d.modo, cor: extra?.cor || (d.cor === 's' ? 'wb'[Math.floor(Math.random() * 2)] : d.cor) }) }]);
   },
   comecar({ nivel, modo, cor, fenIni, anteriores = [] }) {
@@ -262,7 +262,7 @@ const Jogar = {
       : j.isCheckmate() ? { res: j.turn() === p.cor ? 'd' : 'v', motivo: 'Xeque-mate' }
       : { res: 'e', motivo: j.isStalemate() ? 'Rei afogado' : j.isThreefoldRepetition() ? 'Posição repetida três vezes' : j.isInsufficientMaterial() ? 'Sem peças para dar mate' : 'Cinquenta lances sem captura' };
     this.desenha(); App.acoes([]); App.barra(null);
-    if (p.fim.res === 'v') { App.festa(); Som.toca([[523, 0.12], [659, 0.12], [784, 0.12], [1047, 0.35]]); }
+    if (p.fim.res === 'v') { App.festa(); Som.vitoria(); }
     const falta = p.lances.filter(l => !l.v && !l.pre).length;
     if (falta) App.falar('Fim de jogo. Estou revendo a partida inteira…', { humor: 'pensa' });
     for (let i = 0; i < p.lances.length; i++) {

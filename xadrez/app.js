@@ -8,7 +8,7 @@ const MARCA = { melhor: '#17804d', jogado: '#b84e00', dica: '#1d4f9c', dele: '#8
 // ---------- dados no navegador ----------
 const Dados = {
   CHAVE: 'professor-cavalo.v1',
-  d: { nivel: 2, modo: 'ensinar', cor: 'w', som: true, tabuleiro: 'azulejo', jogos: [], erros: [], linhas: {}, licoes: {}, emCurso: null },
+  d: { nivel: 2, modo: 'ensinar', cor: 'w', som: true, volume: 0.8, aparencia: 'nogueira', vista: 'inclinada', dicas: true, jogos: [], erros: [], linhas: {}, licoes: {}, emCurso: null },
   ler() { try { Object.assign(this.d, JSON.parse(localStorage.getItem(this.CHAVE)) || {}); } catch { /* começa do zero */ } },
   gravar() {
     // Guarda todas as partidas, mas o lance a lance só das 60 mais recentes, para não encher o navegador.
@@ -47,62 +47,99 @@ const Livro = {
   sorteia(fen) { const m = this.segue.get(this.chave(fen)); if (!m) return null; const v = [...m]; let x = Math.random() * v.reduce((s, [, a]) => s + Math.sqrt(a.n), 0); for (const [u, a] of v) if ((x -= Math.sqrt(a.n)) <= 0) return u; return v[0][0]; },
 };
 
-// ---------- sons curtos feitos na hora ----------
+// ---------- sons feitos na hora ----------
+// Nada de arquivo de áudio: cada toque de madeira é sintetizado, com pequenas variações para não soar repetido.
 const Som = {
-  toca(notas, atraso = 0) {
-    if (!Dados.d.som) return;
+  liga() {
+    if (!Dados.d.som) return null;
     try {
-      this.c ||= new AudioContext();
-      if (this.c.state === 'suspended') this.c.resume();
-      let t = this.c.currentTime + atraso;
-      for (const [f, dur, tipo = 'sine', vol = 0.12] of notas) {
-        const o = this.c.createOscillator(), g = this.c.createGain();
-        o.type = tipo; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-        o.connect(g).connect(this.c.destination); o.start(t); o.stop(t + dur); t += dur * 0.7;
+      if (!this.c) {
+        const c = (this.c = new AudioContext()), comp = c.createDynamicsCompressor();
+        comp.threshold.value = -16; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.002; comp.release.value = 0.12;
+        this.bus = c.createGain(); this.bus.connect(comp).connect(c.destination);
+        // Uma sala pequena: o som da peça tem para onde ir.
+        const n = Math.round(c.sampleRate * 0.5), ir = c.createBuffer(2, n, c.sampleRate);
+        for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3.4 * 0.6; }
+        const sala = c.createConvolver(), envio = c.createGain(), filtro = c.createBiquadFilter();
+        sala.buffer = ir; envio.gain.value = 0.13; filtro.type = 'lowpass'; filtro.frequency.value = 3800;
+        this.bus.connect(envio).connect(filtro).connect(sala).connect(comp);
       }
-    } catch { /* sem áudio */ }
+      if (this.c.state === 'suspended') this.c.resume();
+      this.bus.gain.value = 0.9 * (Dados.d.volume ?? 0.8);
+      return this.c;
+    } catch { return null; }
   },
-  // Madeira na mesa: um estalo de ruído filtrado com um baque grave por baixo.
-  toc(quando, forca = 1, grave = 170) {
-    const c = this.c, n = Math.round(c.sampleRate * 0.05);
-    if (!this.ruido) { this.ruido = c.createBuffer(1, n, c.sampleRate); const d = this.ruido.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.16)); }
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), o = c.createOscillator(), h = c.createGain();
-    s.buffer = this.ruido; f.type = 'bandpass'; f.frequency.value = 1500 + Math.random() * 300; f.Q.value = 1.1; g.gain.value = 0.42 * forca;
-    s.connect(f).connect(g).connect(c.destination); s.start(quando);
-    o.frequency.setValueAtTime(grave * 1.5, quando); o.frequency.exponentialRampToValueAtTime(grave, quando + 0.03); h.gain.setValueAtTime(0.26 * forca, quando); h.gain.exponentialRampToValueAtTime(0.001, quando + 0.09);
-    o.connect(h).connect(c.destination); o.start(quando); o.stop(quando + 0.1);
+  // Nota com ataque macio e cauda que some: o timbre de marimba usado nos avisos.
+  nota(t, f, dur, vol = 0.1, tipo = 'sine') {
+    const c = this.c, o = c.createOscillator(), g = c.createGain(), o2 = c.createOscillator(), g2 = c.createGain();
+    o.type = tipo; o.frequency.value = f; o2.frequency.value = f * 4.01;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    g2.gain.setValueAtTime(vol * 0.18, t); g2.gain.exponentialRampToValueAtTime(0.0005, t + dur * 0.25);
+    o.connect(g).connect(this.bus); o2.connect(g2).connect(this.bus);
+    o.start(t); o2.start(t); o.stop(t + dur + 0.02); o2.stop(t + dur + 0.02);
+  },
+  toca(notas, atraso = 0) {
+    if (!this.liga()) return;
+    let t = this.c.currentTime + atraso;
+    for (const [f, dur, tipo = 'sine', vol = 0.12] of notas) { this.nota(t, f, dur * 1.8, vol * 0.85, tipo === 'triangle' ? 'triangle' : 'sine'); t += dur * 0.7; }
+  },
+  // Peça de madeira batendo no tabuleiro: um estalo curto e os modos de vibração da madeira, cada um sumindo no seu tempo.
+  toc(t, forca = 1, tom = 1) {
+    const c = this.c, v = tom * (1 + (Math.random() - 0.5) * 0.07);
+    if (!this.estalo) { const n = Math.round(c.sampleRate * 0.02), b = (this.estalo = c.createBuffer(1, n, c.sampleRate)), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (n * 0.1)); }
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.estalo; f.type = 'bandpass'; f.frequency.value = 3200 * v; f.Q.value = 0.9; g.gain.value = 0.55 * forca;
+    s.connect(f).connect(g).connect(this.bus); s.start(t);
+    for (const [hz, dec, vol] of [[245, 0.07, 0.34], [930, 0.034, 0.3], [1580, 0.024, 0.2], [2470, 0.016, 0.13], [3720, 0.01, 0.07]]) {
+      const o = c.createOscillator(), a = c.createGain(), fq = hz * (hz < 400 ? tom : v);
+      o.frequency.setValueAtTime(fq * 1.04, t); o.frequency.exponentialRampToValueAtTime(fq, t + 0.012);
+      a.gain.setValueAtTime(0, t); a.gain.linearRampToValueAtTime(vol * forca, t + 0.0015); a.gain.exponentialRampToValueAtTime(0.0004, t + dec * 4.5);
+      o.connect(a).connect(this.bus); o.start(t); o.stop(t + dec * 4.5 + 0.01);
+    }
   },
   // O som sai quando a peça encosta na casa, e não quando ela parte.
   lance(m) {
-    if (!Dados.d.som) return;
+    if (!this.liga()) return;
     try {
-      this.c ||= new AudioContext();
-      if (this.c.state === 'suspended') this.c.resume();
       const t = this.c.currentTime + App.tab.chegada(m.from, m.to);
-      this.toc(t, m.captured ? 1.15 : 0.9, m.captured ? 130 : 175);
-      if (m.captured) this.toc(t + 0.055, 0.55, 210);
-      if (/^O-O/.test(m.san)) this.toc(t + 0.13, 0.8, 165);
-      if (/[+#]/.test(m.san)) this.toca(m.san.includes('#') ? [[523, 0.14], [659, 0.14], [784, 0.34]] : [[700, 0.09, 'triangle', 0.09], [930, 0.13, 'triangle', 0.09]], t - this.c.currentTime + 0.06);
+      if (m.captured) { this.toc(t, 1.2, 0.9); this.toc(t + 0.05, 0.45, 1.18); } else this.toc(t, 0.95, 1);
+      if (/^O-O/.test(m.san)) this.toc(t + 0.15, 0.8, 1.06);
+      if (m.san.includes('#')) [[523.3, 0], [659.3, 0.09], [784, 0.18], [1046.5, 0.3]].forEach(([f, d]) => this.nota(t + 0.08 + d, f, 1.1, 0.07));
+      else if (m.san.includes('+')) { this.nota(t + 0.05, 880, 0.55, 0.055); this.nota(t + 0.05, 1318.5, 0.4, 0.025); }
     } catch { /* sem áudio */ }
   },
-  certo() { this.toca([[587, 0.1], [880, 0.18]]); },
-  errado() { this.toca([[220, 0.14, 'triangle'], [175, 0.2, 'triangle']]); },
+  // O rei tombando no mate: uma batida mais grave e um quique.
+  tombo() { if (this.liga()) { const t = this.c.currentTime; this.toc(t, 1.3, 0.82); this.toc(t + 0.11, 0.38, 0.9); } },
+  certo() { if (this.liga()) { const t = this.c.currentTime; this.nota(t, 659.3, 0.5, 0.09); this.nota(t + 0.09, 987.8, 0.7, 0.08); } },
+  errado() { if (this.liga()) { const t = this.c.currentTime; this.toc(t, 0.7, 0.7); this.nota(t + 0.02, 196, 0.4, 0.08, 'triangle'); this.nota(t + 0.14, 164.8, 0.5, 0.07, 'triangle'); } },
+  vitoria() { if (this.liga()) { const t = this.c.currentTime; [[523.3, 0], [659.3, 0.11], [784, 0.22], [1046.5, 0.34], [1318.5, 0.46]].forEach(([f, d]) => this.nota(t + d, f, 1.4, 0.075)); } },
+  amostra() { if (this.liga()) this.toc(this.c.currentTime + 0.01, 0.95, 1); },
 };
+
+// ---------- aparência ----------
+const APARENCIAS = {
+  ...Object.fromEntries(Object.entries(TEMAS_3D).map(([k, t]) => [k, { nome: t.nome, texto: t.texto, tres: true, cores: [t.casaC[0], t.casaE[0], t.moldura[0]] }])),
+  madeira: { nome: 'Madeira plana', texto: 'Tabuleiro plano, com peças desenhadas.', tres: false, cores: ['#e9c792', '#9b6538', '#5b3a22'] },
+  azulejo: { nome: 'Azulejo', texto: 'Plano, azul e branco, como o professor gosta.', tres: false, cores: ['#ffffff', '#2f6bc4', '#1d4f9c'] },
+};
+// As cores dos selos (melhor lance, erro...) mudam no fundo escuro para continuar fáceis de ler.
+const CORES_SELO = { claro: {}, escuro: { teoria: '#c2a6ec', melhor: '#52d394', otimo: '#9fd877', bom: '#aebbd0', unico: '#aebbd0', imprecisao: '#f2c450', erro: '#ff9d52', grave: '#ff7186' } };
 
 // ---------- professor ----------
 function caraDoProfessor(humor) {
   const olho = { normal: 'M41 55v5M71 55v5', feliz: 'M37 59q4-6 8 0M67 59q4-6 8 0', pensa: 'M43 54v5M73 54v5', alerta: 'M41 55v5M71 55v5' }[humor];
   const boca = { normal: 'M47 88q9 6 18 0', feliz: 'M45 86q11 12 22 0', pensa: 'M50 90h12', alerta: 'M48 91q8-6 16 0' }[humor];
   const sobr = { normal: 'M34 45q6-4 12-1M66 44q6-3 12 1', feliz: 'M34 43q6-5 12-2M66 41q6-3 12 2', pensa: 'M34 42q6-5 12-2M66 46q6-2 12-1', alerta: 'M34 46l12-5M66 41l12 5' }[humor];
+  // As cores vêm do tema (variáveis --pf-*), com as do azulejo como reserva.
   return `<svg viewBox="0 0 112 120" aria-hidden="true" class="cavalo ${humor}">
-    <path d="M22 120c0-16 14-22 34-22s34 6 34 22z" fill="#1d4f9c"/><path d="M44 101l12 7 12-7v14l-12-5-12 5z" fill="#ffc93c"/>
-    <path d="M30 34C24 20 24 10 29 5c8 3 14 10 16 20zM82 34c6-14 6-24 1-29-8 3-14 10-16 20z" fill="#fff" stroke="#1d4f9c" stroke-width="3" stroke-linejoin="round"/>
-    <path d="M56 18c22 0 31 16 30 34-1 12-6 18-7 28-1 14-10 23-23 23s-22-9-23-23c-1-10-6-16-7-28-1-18 8-34 30-34z" fill="#fff" stroke="#1d4f9c" stroke-width="3"/>
-    <path d="M35 76c5-6 13-8 21-8s16 2 21 8c1 16-8 26-21 26S34 92 35 76z" fill="#dbe8f8"/>
-    <path d="M56 6c-9 0-15 7-16 16 1 9 5 14 9 19 1-5 3-8 6-10 1 6 3 10 7 13 1-6 4-11 8-14-1-13-4-24-14-24z" fill="#2f6bc4"/>
-    <circle cx="48" cy="79" r="2.600" fill="#1d4f9c"/><circle cx="64" cy="79" r="2.600" fill="#1d4f9c"/>
-    <g fill="none" stroke="#14284b" stroke-width="3.500" stroke-linecap="round"><path d="${boca}" stroke-width="3"/><path d="${olho}" stroke-width="5"/><path d="${sobr}" stroke-width="2.500"/></g>
-    <g fill="none" stroke="#e0a400" stroke-width="3"><circle cx="41" cy="57" r="11"/><circle cx="71" cy="57" r="11"/><path d="M52 56q4-3 8 0"/></g></svg>`;
+    <path d="M22 120c0-16 14-22 34-22s34 6 34 22z" style="fill:var(--pf-terno,#1d4f9c)"/><path d="M44 101l12 7 12-7v14l-12-5-12 5z" style="fill:var(--pf-gravata,#ffc93c)"/>
+    <path d="M30 34C24 20 24 10 29 5c8 3 14 10 16 20zM82 34c6-14 6-24 1-29-8 3-14 10-16 20z" style="fill:var(--pf-cara,#fff);stroke:var(--pf-traco,#1d4f9c)" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M56 18c22 0 31 16 30 34-1 12-6 18-7 28-1 14-10 23-23 23s-22-9-23-23c-1-10-6-16-7-28-1-18 8-34 30-34z" style="fill:var(--pf-cara,#fff);stroke:var(--pf-traco,#1d4f9c)" stroke-width="3"/>
+    <path d="M35 76c5-6 13-8 21-8s16 2 21 8c1 16-8 26-21 26S34 92 35 76z" style="fill:var(--pf-focinho,#dbe8f8)"/>
+    <path d="M56 6c-9 0-15 7-16 16 1 9 5 14 9 19 1-5 3-8 6-10 1 6 3 10 7 13 1-6 4-11 8-14-1-13-4-24-14-24z" style="fill:var(--pf-crina,#2f6bc4)"/>
+    <circle cx="48" cy="79" r="2.600" style="fill:var(--pf-traco,#1d4f9c)"/><circle cx="64" cy="79" r="2.600" style="fill:var(--pf-traco,#1d4f9c)"/>
+    <g fill="none" style="stroke:var(--pf-olho,#14284b)" stroke-width="3.500" stroke-linecap="round"><path d="${boca}" stroke-width="3"/><path d="${olho}" stroke-width="5"/><path d="${sobr}" stroke-width="2.500"/></g>
+    <g fill="none" style="stroke:var(--pf-oculos,#e0a400)" stroke-width="3"><circle cx="41" cy="57" r="11"/><circle cx="71" cy="57" r="11"/><path d="M52 56q4-3 8 0"/></g></svg>`;
 }
 const TOQUES = [
   'Antes de cada lance, faça três perguntas: tem xeque? tem captura? o que ele está ameaçando?',
@@ -125,11 +162,11 @@ const App = {
   iniciar() {
     Dados.ler(); Livro.montar();
     this.telas = { jogar: Jogar, aberturas: Aberturas, licoes: Licoes, erros: Erros, historico: Historico, revisao: Revisao };
-    this.tab = new Tabuleiro($('#tab'), uci => this.atual?.aoJogar?.(uci));
-    this.tab.mostrar(new Chess().fen(), { quem: null });
+    Object.entries(Analise.CLASSES).forEach(([k, c]) => (CORES_SELO.claro[k] = c.cor));
+    this.aparencia();
     Motor.aoFalhar = () => this.falar('O motor de análise não abriu neste navegador. Tente no Chrome ou no Edge.', { humor: 'alerta' });
-    this.som(); this.contaErros(); this.tabuleiro();
-    $('#troca-tab').onclick = () => { this.tabuleiro(Dados.d.tabuleiro === 'madeira' ? 'azulejo' : 'madeira'); const o = $(`[name=tabuleiro][value=${Dados.d.tabuleiro}]`); if (o) o.checked = true; };
+    this.som(); this.contaErros();
+    $('#troca-tab').onclick = () => this.janelaAparencia();
     $('#som').onclick = () => { Dados.d.som = !Dados.d.som; Dados.gravar(); this.som(); Som.certo(); };
     addEventListener('hashchange', () => this.ir());
     addEventListener('keydown', e => { if (!e.target.closest('input,textarea,select,dialog,.tb-casas') && !e.ctrlKey && !e.altKey && !e.metaKey) this.atual?.tecla?.(e); });
@@ -137,11 +174,58 @@ const App = {
     this.ir();
     setTimeout(() => Motor.ligar(), 300);
   },
-  tabuleiro(qual) {
-    if (qual) { Dados.d.tabuleiro = qual; Dados.gravar(); }
-    const m = Dados.d.tabuleiro === 'madeira';
-    document.body.dataset.tabuleiro = m ? 'madeira' : 'azulejo';
-    $('#troca-tab').setAttribute('aria-label', `Tabuleiro: ${m ? 'madeira. Trocar para azulejo' : 'azulejo. Trocar para madeira'}`); $('#troca-tab').title = m ? 'Trocar para azulejo' : 'Trocar para madeira';
+  // Tabuleiro, peças e cores da tela. Trocar entre 3D e plano refaz o tabuleiro sem perder a posição.
+  aparencia(nome) {
+    const d = Dados.d, b = document.body;
+    if (nome) { d.aparencia = nome; Dados.gravar(); }
+    if (!APARENCIAS[d.aparencia]) d.aparencia = d.tabuleiro === 'azulejo' ? 'azulejo' : 'nogueira';
+    let a = d.aparencia;
+    const tres = APARENCIAS[a].tres && Tabuleiro3D.suportado();
+    if (APARENCIAS[a].tres && !tres) a = 'madeira';
+    b.dataset.tabuleiro = a === 'azulejo' ? 'azulejo' : 'madeira';
+    b.dataset.visual = a === 'azulejo' ? 'azulejo' : 'clube';
+    b.dataset.tema = a;
+    const fundo = TEMAS_3D[a]?.fundo || ['#3b2b1f', '#120c08'];
+    b.style.setProperty('--fundo3d-a', fundo[0]); b.style.setProperty('--fundo3d-b', fundo[1]);
+    const selos = CORES_SELO[b.dataset.visual === 'clube' ? 'escuro' : 'claro'];
+    Object.entries(Analise.CLASSES).forEach(([k, c]) => (c.cor = selos[k] || c.cor));
+    if (!this.tab || !!this.tab.tres !== tres) this.criaTab(tres);
+    else if (tres) this.tab.tema(a);
+    $('#troca-tab').title = `Aparência: ${APARENCIAS[a].nome}`;
+  },
+  criaTab(tres) {
+    const raiz = $('#tab'), velho = this.tab, s = velho?.estado(), aoJogar = uci => this.atual?.aoJogar?.(uci), d = Dados.d;
+    velho?.destruir();
+    this.tab = tres ? new Tabuleiro3D(raiz, aoJogar, { tema: d.aparencia, vista: d.vista, dicas: d.dicas }) : new Tabuleiro(raiz, aoJogar);
+    this.tab.mostraDicas = d.dicas;
+    this.tab.aoTombar = () => Som.tombo();
+    if (s?.fen) this.tab.restaura(s); else this.tab.mostrar(new Chess().fen(), { quem: null });
+  },
+  janelaAparencia() {
+    const d = Dados.d, dlg = $('#dlg'), n = Motor.nucleos;
+    const motor = self.crossOriginIsolated ? `O Stockfish 18 está usando ${n || 'vários'} núcleos do processador.` : 'O Stockfish 18 está rodando num núcleo só. Abra pelo Jogar.cmd para usar todos.';
+    dlg.innerHTML = `<form method="dialog" class="dlg-ap"><h2>Aparência</h2>
+      <fieldset><legend>Tabuleiro e peças</legend><div class="temas">${Object.entries(APARENCIAS).map(([k, a]) => `<label class="tema-op"><input type="radio" name="aparencia" value="${k}" ${k === d.aparencia ? 'checked' : ''}><span class="amostra" style="--a:${a.cores[0]};--b:${a.cores[1]};--m:${a.cores[2]}"></span><b>${a.nome}</b><small>${a.tres ? '3D' : 'Plano'}</small></label>`).join('')}</div><p class="sobre" id="ap-texto"></p></fieldset>
+      <fieldset class="segm linha-f" id="ap-vista"><legend>Câmera</legend><div>${[['inclinada', 'Clássica'], ['cima', 'De cima'], ['baixa', 'Rasante']].map(([v, t]) => `<label><input type="radio" name="vista" value="${v}" ${v === d.vista ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>
+      <p class="sobre" id="ap-cam">Arraste fora das peças para girar a mesa e use a rodinha do mouse para aproximar. Dois cliques num canto vazio voltam à câmera escolhida.</p>
+      <div class="chaves"><label class="chave"><input type="checkbox" name="dicas" ${d.dicas ? 'checked' : ''}><span>Mostrar aonde a peça escolhida pode ir</span></label>
+      <label class="chave"><input type="checkbox" name="som" ${d.som ? 'checked' : ''}><span>Som das peças</span></label>
+      <label class="volume"><span>Volume</span><input type="range" name="volume" min="0" max="1" step="0.05" value="${d.volume ?? 0.8}"></label></div>
+      <p class="motor-info">${motor}</p>
+      <div class="dlg-bts"><button class="bt forte" value="ok">Pronto</button></div></form>`;
+    const atualiza = () => { const a = APARENCIAS[d.aparencia]; $('#ap-texto').textContent = a.texto; $('#ap-vista').hidden = $('#ap-cam').hidden = !(a.tres && this.tab.tres); dlg.querySelector('.volume').classList.toggle('apagado', !d.som); };
+    const f = dlg.firstElementChild;
+    f.onchange = e => {
+      const t = e.target;
+      if (t.name === 'aparencia') this.aparencia(t.value);
+      if (t.name === 'vista') { d.vista = t.value; this.tab.vista?.(t.value); }
+      if (t.name === 'dicas') { d.dicas = t.checked; this.tab.mostraDicas = t.checked; this.tab.pinta(); }
+      if (t.name === 'som') { d.som = t.checked; this.som(); if (d.som) Som.amostra(); }
+      if (t.name === 'volume') Som.amostra();
+      Dados.gravar(); atualiza();
+    };
+    f.oninput = e => { if (e.target.name === 'volume') { d.volume = +e.target.value; if (Som.bus) Som.bus.gain.value = 0.9 * d.volume; } };
+    atualiza(); dlg.showModal();
   },
   som() { $('#som').setAttribute('aria-pressed', Dados.d.som); },
   ir(hash) {
@@ -211,7 +295,7 @@ const App = {
   },
   festa() {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const cores = ['#1d4f9c', '#ffc93c', '#7fb2ee', '#17804d', '#fff'];
+    const cores = document.body.dataset.visual === 'clube' ? ['#e0b55c', '#f6e7c8', '#a8693a', '#52d394', '#fff'] : ['#1d4f9c', '#ffc93c', '#7fb2ee', '#17804d', '#fff'];
     for (let i = 0; i < 46; i++) {
       const p = document.createElement('i'); p.className = 'azulejinho'; p.style.background = cores[i % 5]; p.style.left = 50 + (Math.random() - 0.5) * 30 + '%'; document.body.append(p);
       p.animate([{ transform: 'translate(0,0) rotate(0)' }, { transform: `translate(${(Math.random() - 0.5) * 700}px, ${-120 - Math.random() * 260}px) rotate(${Math.random() * 400}deg)`, offset: 0.35, easing: 'ease-in' }, { transform: `translate(${(Math.random() - 0.5) * 900}px, 620px) rotate(${Math.random() * 900}deg)`, opacity: 0 }], { duration: 1700 + Math.random() * 900, easing: 'ease-out' }).onfinish = () => p.remove();
