@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0d1233">
-<title>Paciência Spider</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231b2463'/%3E%3Crect x='8' y='5' width='16' height='22' rx='3' fill='%23fffdf6' stroke='%23e6a521' stroke-width='1.5'/%3E%3Cpath d='M16 9.5c-1.3 1.9-4.3 3.5-4.3 5.8 0 1.5 1.1 2.4 2.4 2.4.7 0 1.3-.3 1.6-.8-.1 1.1-.6 2-1.3 2.6h3.2c-.7-.6-1.2-1.5-1.3-2.6.3.5.9.8 1.6.8 1.3 0 2.4-.9 2.4-2.4 0-2.3-3-3.9-4.3-5.8z' fill='%231c1c22'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#062716">
+<title>Paciência</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23136039'/%3E%3Crect x='8' y='5' width='16' height='22' rx='3' fill='%23fffdf6' stroke='%23e6a521' stroke-width='1.5'/%3E%3Ctext x='16' y='21.5' text-anchor='middle' font-family='Georgia' font-weight='700' font-size='14' fill='%23c8102e'%3EA%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="../caxeta/cartas.css">
+<link rel="stylesheet" href="mesa.css">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
@@ -18,14 +19,15 @@
 
 <main id="inicio" class="tela">
   <section class="heroi">
-    <div class="cascata-capa" id="cascata-capa" aria-hidden="true"></div>
+    <div class="capa" id="capa" aria-hidden="true"></div>
     <h1>PACIÊNCIA</h1>
-    <p class="subtitulo">Spider, com dois baralhos e oito sequências para montar.</p>
+    <p class="subtitulo">A clássica do computador: as cartas descem em cores alternadas e sobem para as bases, do Ás ao Rei.</p>
     <div id="continuar"></div>
   </section>
   <section class="painel preparo" aria-label="Novo jogo">
     <h2>Novo jogo</h2>
-    <div class="campo"><span class="rotulo-campo">Nível</span><div class="niveis" id="niveis" role="radiogroup"></div></div>
+    <div class="campo"><span class="rotulo-campo">Do monte</span><div class="opcoes" id="viradas" role="radiogroup"></div></div>
+    <div class="campo"><span class="rotulo-campo">Pontos</span><div class="segmentos" id="contagens" role="radiogroup"></div></div>
     <button class="botao botao-ouro botao-grande" id="b-comecar">Começar</button>
     <div class="links"><button class="botao-texto" id="b-regras">Regras</button><button class="botao-texto" id="b-numeros">Seus números</button></div>
   </section>
@@ -37,9 +39,9 @@
     <div class="cartas" id="cartas"></div>
     <div class="barra" id="barra">
       <div class="contas" aria-live="polite">
-        <span><small>Pontos</small><b id="v-pontos">500</b></span>
-        <span><small>Jogadas</small><b id="v-jogadas">0</b></span>
+        <span><small id="r-pontos">Pontos</small><b id="v-pontos" class="ouro">0</b></span>
         <span><small>Tempo</small><b id="v-tempo">0:00</b></span>
+        <span><small>Jogadas</small><b id="v-jogadas">0</b></span>
       </div>
       <div class="botoes">
         <button class="botao botao-fantasma" id="b-desfazer" title="Desfazer a última jogada (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Desfazer</span></button>
@@ -58,6 +60,7 @@
 <script src="../caxeta/figuras.js"></script>
 <script src="../caxeta/desenho.js"></script>
 <script src="../caxeta/som.js"></script>
+<script src="mesa.js"></script>
 <script src="motor.js"></script>
 <script src="app.js"></script>
 </body>
