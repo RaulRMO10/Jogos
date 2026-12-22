@@ -117,6 +117,7 @@ const Mesa = (() => {
       queimados: [],
       vezes: Array(n).fill(0),
       esperas: Array(n).fill(0),
+      deixou: Array(n).fill(0), // deixou a de 9 atravessada passar, atrás da de 10
       pegouLixo: Array.from({ length: n }, () => []),
       descartou: Array.from({ length: n }, () => []),
       recusou: Array.from({ length: n }, () => []),
@@ -309,6 +310,8 @@ const Mesa = (() => {
       proximo: proximo(P, i), adversarios: vivos(P).filter(q => q !== i),
       naoVistas: 108 - 1 - R.maos[i].length - R.lixo.length,
       base9: P.cfg.base9, base10: P.cfg.base10,
+      // o placar, para pesar o que cada batida faz (quem sai, quem ganha a partida)
+      meio: P.meio, jogadores: P.jogadores.map(j => ({ pontos: j.pontos, vivo: j.vivo })),
     };
   }
 
@@ -325,7 +328,9 @@ const Mesa = (() => {
     const tentarAtravessar = excluir => {
       for (const q of ordemAtravessar(P, excluir)) {
         const r = batidaAtravessada(P, q);
-        if (r && bots[q].atravessa()) return bater(P, q, r, true);
+        if (!r) continue;
+        if (bots[q].atravessa(visao(P, q), r)) return bater(P, q, r, true);
+        if (bots[q].motivo && bots[q].motivo() === 'ganancia') R.deixou[q]++;
       }
       return null;
     };
@@ -346,10 +351,7 @@ const Mesa = (() => {
       const res = batidaDaVez(P, i);
       if (res) {
         let esperar = null;
-        if (res.tam === 9) {
-          const vv = { ...visao(P, i), venceCom9: venceCom(P, i, res.total) };
-          esperar = bot.ganancia(vv, R.maos[i], res, R.deLixo ? R.comprada : null);
-        }
+        if (res.tam === 9 && !R.primeira) esperar = bot.ganancia(visao(P, i), R.maos[i], res, R.deLixo ? R.comprada : null);
         if (esperar === null && bot.bate()) { bater(P, i, res); break; }
         if (esperar !== null) { x = esperar; R.esperas[i]++; }
       }

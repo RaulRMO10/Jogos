@@ -439,8 +439,7 @@
     if (res) {
       let esperar = null;
       if (res.tam === 9 && !Rd.primeira) {
-        const vv = { ...Mesa.visao(P, i), venceCom9: Mesa.venceCom(P, i, res.total) };
-        esperar = bot.ganancia(vv, Rd.maos[i], res, Rd.deLixo ? Rd.comprada : null);
+        esperar = bot.ganancia(Mesa.visao(P, i), Rd.maos[i], res, Rd.deLixo ? Rd.comprada : null);
       }
       if (esperar === null && bot.bate()) {
         Mesa.bater(P, i, res);
@@ -493,11 +492,17 @@
         }
         continue;
       }
-      if (res && bots[q].atravessa()) {
+      if (!res) continue;
+      if (bots[q].atravessa(Mesa.visao(P, q), res)) {
         Mesa.bater(P, q, res, true);
         salvar();
         await animarBatida(q);
         return true;
+      }
+      if (bots[q].motivo() === 'ganancia') {
+        // ganância: deixou a de 9 passar, atrás da de 10
+        if (!Rd.deixou) Rd.deixou = P.jogadores.map(() => 0);
+        Rd.deixou[q]++;
       }
     }
     reclamou = false;
@@ -1068,7 +1073,7 @@
   const escapar = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   // ---------- Dica ----------
-  const conselheiro = Bots.criar('dificil', () => 0.5);
+  const conselheiro = Bots.criar('dificil', () => 0.5, 1);
   function dica() {
     if (!minhaVez() || !P.dicas) return;
     const Rd = R();
@@ -1092,7 +1097,7 @@
     if (res) {
       let extra = '';
       if (res.tam === 9) {
-        const espera = conselheiro.ganancia({ ...v, venceCom9: Mesa.venceCom(P, EU, res.total) }, Rd.maos[EU], res, Rd.deLixo ? Rd.comprada : null);
+        const espera = Rd.primeira ? null : conselheiro.ganancia(v, Rd.maos[EU], res, Rd.deLixo ? Rd.comprada : null);
         if (espera !== null) {
           const s = slots.find(x => x.c === espera);
           if (s) sugerida = s.id;
@@ -1250,9 +1255,12 @@
       const eu = reg.vencedor === EU;
       const titulo = eu ? `Você bateu de <span class="ouro">${reg.tam}</span>!` : `${escapar(P.jogadores[reg.vencedor].nome)} bateu de <span class="ouro">${reg.tam}</span>`;
       const como = reg.atravessado ? 'Batida atravessada, com a carta do lixo.' : reg.vezes ? `Na ${reg.vezes}ª vez de jogar.` : '';
-      const ganancia = R().esperas[reg.vencedor] ? ` Ganância: tinha a de 9 pronta e esperou ${R().esperas[reg.vencedor]} vez${R().esperas[reg.vencedor] > 1 ? 'es' : ''}${reg.tam === 10 ? ', e valeu a pena.' : '.'}` : '';
-      const arrisc = R().esperas.map((n, q) => (n && q !== reg.vencedor ? q : -1)).filter(q => q >= 0);
-      const arriscou = arrisc.length ? ` ${arrisc.map(q => escapar(quem(q))).join(' e ')} tinha${arrisc.length > 1 ? 'm' : ''} a de 9 pronta e arriscou esperar a de 10.` : '';
+      const esperou = R().esperas, deixou = R().deixou || esperou.map(() => 0), w = reg.vencedor;
+      const vezes = n => `${n} vez${n > 1 ? 'es' : ''}`;
+      const partes = [esperou[w] ? `tinha a de 9 pronta e esperou ${vezes(esperou[w])}` : '', deixou[w] ? `deixou passar a de 9 atravessada ${vezes(deixou[w])}` : ''].filter(Boolean);
+      const ganancia = partes.length ? ` Ganância: ${partes.join(' e ')}${reg.tam === 10 ? ', e valeu a pena.' : '.'}` : '';
+      const arrisc = esperou.map((n, q) => ((n || deixou[q]) && q !== w ? q : -1)).filter(q => q >= 0);
+      const arriscou = arrisc.length ? ` ${arrisc.map(q => escapar(quem(q))).join(' e ')} ${arrisc.length > 1 ? 'tiveram' : 'teve'} a de 9 e ${arrisc.length > 1 ? 'arriscaram' : 'arriscou'} esperar a de 10.` : '';
       const j = abrirJanela(`<h2 class="titulo-batida">${titulo}</h2><p class="sub">${como}${ganancia}${arriscou}</p>
         <div class="mao-batida"></div>
         <h3>A conta</h3><div class="contas"></div>
