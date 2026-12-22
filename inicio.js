@@ -14,4 +14,17 @@
   const x = ler('professor-cavalo.v1'), partidas = (x?.jogos || []).filter(j => j.nivel), v = partidas.filter(j => j.res === 'v').length;
   $('p-xadrez').textContent = partidas.length ? `Você está no nível ${x.nivel}, com ${n(v, 'vitória', 'vitórias')} em ${n(partidas.length, 'partida', 'partidas')}.` : '10 adversários, do distraído ao imbatível.';
   if (x?.emCurso) $('b-xadrez').textContent = 'Continuar partida';
+
+  const k = ler('caxeta.numeros.v1'), mesa = ler('caxeta.partida.v1');
+  $('p-caxeta').textContent = k?.partidas ? `${n(k.vitorias, 'vitória', 'vitórias')} em ${n(k.partidas, 'partida', 'partidas')} de caxeta.` : 'De 2 a 5 na mesa: você e até 4 bots.';
+  if (mesa && mesa.campeao === null && mesa.jogadores?.[0]?.vivo && mesa.rodada) $('b-caxeta').textContent = 'Continuar partida';
+
+  const t = ler('truco.numeros.v1'), truco = ler('truco.partida.v1');
+  $('p-truco').textContent = t?.partidas ? `${n(t.vitorias, 'vitória', 'vitórias')} em ${n(t.partidas, 'partida', 'partidas')} de truco.` : 'Contra bots que pedem truco e blefam.';
+  if (truco && truco.campeao === null && truco.mao) $('b-truco').textContent = 'Continuar partida';
+
+  const pc = ler('paciencia.numeros.v1') || {}, spider = ler('paciencia.jogo.v1');
+  const pcJogos = [1, 2, 4].reduce((s, k) => s + (pc[k]?.jogos || 0), 0), pcVitorias = [1, 2, 4].reduce((s, k) => s + (pc[k]?.vitorias || 0), 0);
+  $('p-paciencia').textContent = pcJogos ? `${n(pcVitorias, 'vitória', 'vitórias')} em ${n(pcJogos, 'jogo', 'jogos')} de paciência.` : 'Fácil com um naipe, dura com quatro.';
+  if (spider && spider.comecou && !spider.fim) $('b-paciencia').textContent = 'Continuar jogo';
 }

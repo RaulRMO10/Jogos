@@ -1,18 +1,20 @@
 @font-face { font-family: Fredoka; src: url(cruzanumeros/fontes/fredoka.woff2) format('woff2'); font-weight: 400 700; font-display: swap; }
 @font-face { font-family: 'Baloo 2'; src: url(xadrez/fontes/baloo2.woff2) format('woff2'); font-weight: 500 800; font-display: swap; }
 @font-face { font-family: Nunito; src: url(xadrez/fontes/nunito.woff2) format('woff2'); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: Outfit; src: url(caxeta/fontes/outfit.woff2) format('woff2'); font-weight: 400 800; font-display: swap; }
+@font-face { font-family: 'Playfair Display'; src: url(caxeta/fontes/playfair.woff2) format('woff2'); font-weight: 700 800; font-display: swap; }
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; }
 body { margin: 0; background: #fbf3e4; color: #3b1020; display: grid; grid-template-rows: auto minmax(0, 1fr); font: 400 18px/1.45 Fredoka, 'Trebuchet MS', sans-serif; }
 h1 { margin: 0; padding: 14px 20px; text-align: center; font-size: clamp(28px, 3.4vw, 40px); line-height: 1.1; font-weight: 700; }
 h2, p { margin: 0; }
-main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+main { display: grid; grid-template-columns: 1fr; }
 .jogo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(8px, 2vh, 22px); padding: clamp(16px, 3vh, 36px) 24px clamp(20px, 4vh, 44px); text-decoration: none; text-align: center; overflow: hidden; }
 .cena { width: min(100%, 560px); height: auto; max-height: 46vh; transition: transform .25s ease-out; }
 .jogo:hover .cena { transform: translateY(-6px) scale(1.02); }
 .texto { display: grid; justify-items: center; gap: 8px; }
 .texto p { max-width: 38ch; text-wrap: balance; }
-h2 { font-size: clamp(36px, 4.4vw, 56px); line-height: 1; font-weight: 700; }
+h2 { font-size: clamp(34px, 3.3vw, 56px); line-height: 1; font-weight: 700; }
 .andou { font-weight: 600; min-height: 1.45em; }
 .jogar { margin-top: 4px; min-height: 52px; padding: 10px 40px; border-radius: 16px; display: inline-flex; align-items: center; font-weight: 700; font-size: 21px; }
 .sorvete { background: #ffc4d3; color: #4d0f24; } .sorvete .jogar { background: #c4264f; color: #fff; } .sorvete:hover .jogar { background: #a31a3f; }
@@ -22,6 +24,33 @@ h2 { font-size: clamp(36px, 4.4vw, 56px); line-height: 1; font-weight: 700; }
 .cavalo .andou { color: #f0c46a; }
 .cavalo .jogar { background: linear-gradient(#e7bb62, #c9953c); color: #24170c; box-shadow: 0 1px 0 #f6d792 inset, 0 8px 20px -8px #000; }
 .cavalo:hover .jogar { background: linear-gradient(#f0c873, #d4a24a); }
+.feltro { background: radial-gradient(ellipse 80% 70% at 50% 40%, #0f5a40 0%, #052019 80%); color: #f4efe1; font-family: Outfit, 'Segoe UI', sans-serif; }
+.feltro h2 { font-family: 'Playfair Display', Georgia, serif; font-weight: 800; color: #f2c14e; letter-spacing: .5px; }
+.feltro .texto p:not(.andou) { color: #c9dccf; }
+.feltro .andou { color: #f2c14e; }
+.feltro .jogar { background: linear-gradient(#f6cf63, #e0a92e); color: #2a1d05; box-shadow: 0 1px 0 #fde7a6 inset, 0 8px 20px -8px #000; }
+.feltro:hover .jogar { background: linear-gradient(#fbd977, #e9b43c); }
+.truco { background: radial-gradient(ellipse 80% 70% at 50% 40%, #155e78 0%, #041821 80%); }
+.truco .texto p:not(.andou) { color: #c4dbe3; }
+.aranha { background: radial-gradient(ellipse 80% 70% at 50% 40%, #2a378f 0%, #0b1030 80%); }
+.aranha .texto p:not(.andou) { color: #c9cdea; }
 .jogo:focus-visible { outline: 5px solid #f0c46a; outline-offset: -10px; }
-@media (max-width: 879px) { html, body { height: auto; } .cena { max-height: 250px; } }
+/* Lado a lado, cada cartão usa duas linhas da grade (arte e texto), para que as artes e os títulos fiquem na mesma altura. */
+@media (min-width: 840px) {
+  main { grid-template-columns: repeat(2, 1fr); }
+  .jogo { grid-row: span 2; display: grid; grid-template-rows: subgrid; justify-items: center; row-gap: clamp(8px, 2vh, 22px); }
+  .cena { align-self: end; }
+  .texto { align-self: start; }
+  .jogo:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (min-width: 1280px) {
+  main { grid-template-columns: repeat(5, 1fr); grid-template-rows: 1fr 1fr; }
+  .jogo { padding-left: 16px; padding-right: 16px; }
+  .jogo:last-child:nth-child(odd) { grid-column: auto; }
+  h2 { font-size: clamp(26px, 2vw, 42px); }
+  .texto p { font-size: 16px; }
+  .jogar { padding: 10px 32px; font-size: 19px; }
+}
+@media (max-width: 1279px) { html, body { height: auto; } .cena { max-height: 290px; } }
+@media (max-width: 879px) { .cena { max-height: 250px; } }
 @media (prefers-reduced-motion: reduce) { .cena { transition: none; } .jogo:hover .cena { transform: none; } }
