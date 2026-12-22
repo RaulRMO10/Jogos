@@ -42,11 +42,27 @@
   };
   const estrela = acesa => `<svg viewBox="0 0 24 24" class="${acesa ? '' : 'apagada'}"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.1-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z"/></svg>`;
   function pontuarEstrelas() {
-    const livres = J.p.vagas.length - J.p.dadas.length, p = J.erros + 3 * J.dicas;
+    const livres = J.p.vagas.length - J.p.dadas.length, p = J.erros + 3 * J.dicas + (J.pistas || 0);
     return p <= Math.max(1, Math.round(livres * 0.1)) ? 3 : p <= Math.round(livres * 0.4) ? 2 : 1;
   }
 
   const INICIO = ['Comece pelos cruzamentos com o número que já veio pronto.', 'Procure o tamanho com menos números: é por ele que a lógica começa.', 'Sem pressa. Dá para resolver tudo na lógica, sem chutar.'];
+  const SEM_PRONTO = ['Este vem sem nenhum número pronto. Comece pelo tamanho que tem menos números na lista.', 'Nada pronto desta vez: procure uma fileira em que só um tamanho de número cabe.'];
+  const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
+  const ROMANO = ['', '', ' II', ' III', ' IV', ' V', ' VI', ' VII', ' VIII', ' IX', ' X'];
+  // Depois da fase 40 os sabores voltam, com um numeral: Morango II, Morango III...
+  const nomeSabor = nivel => SABORES[saborDe(nivel)][0] + (ROMANO[Math.floor((nivel - 1) / 40) + 1] ?? ` ${Math.floor((nivel - 1) / 40) + 1}`);
+  const hoje = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const diaDe = chave => { const [a, m, d] = chave.split('-').map(Number); return new Date(a, m - 1, d); };
+  // Dias seguidos com o desafio feito, contando de hoje (ou de ontem, se hoje ainda falta).
+  function sequencia() {
+    const feitos = S.diario || {}, d = new Date();
+    if (!feitos[hoje(d)]) d.setDate(d.getDate() - 1);
+    let n = 0;
+    while (feitos[hoje(d)]) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  const comprimentos = p => [...new Set(p.vagas.map(v => v.num.length))].sort((a, b) => a - b);
   let vez = 0;
   let voltaHumor;
   function falar(texto, humor = 'normal') {
@@ -77,23 +93,31 @@
     falar('Batendo os números no liquidificador...');
     setTimeout(() => {
       let cfg, extra;
+      let semente;
       if (modo === 'fase') {
         cfg = Gerador.fase(dados);
         // Cada vitória puxa a próxima fase para cima da anterior.
         const antes = H.findLast(h => h.modo === 'fase' && h.nivel === dados - 1);
-        if (antes) { cfg.piso = antes.dif; cfg.alvo = Math.max(cfg.alvo, Math.min(900, antes.dif + 4)); }
+        if (antes) { cfg.piso = Math.min(antes.dif, cfg.alvo + 40); cfg.alvo = Math.max(cfg.alvo, Math.min(cfg.alvo + 30, antes.dif + 4)); }
         extra = { nivel: dados };
+      } else if (modo === 'diario') {
+        cfg = Gerador.diario(diaDe(dados));
+        semente = cfg.semente;
+        extra = { nivel: 0, dia: dados };
       } else {
         cfg = Gerador.livre(dados.tam, dados.tab, dados.dif);
         extra = { nivel: 0, dificuldade: dados.dif, tab: dados.tab };
       }
-      const p = Gerador.gerar(cfg);
+      const p = Gerador.gerar(cfg, semente);
       if (!p) { falar('Não consegui montar esse. Tente outra combinação de tamanhos.', 'triste'); return; }
-      J = { v: 2, modo, ...extra, tam: cfg.tamanhos, p, fixos: p.vagas.map((v, k) => p.dadas.includes(k)), dig: {}, erros: 0, dicas: 0, seg: 0, fim: false };
+      J = { v: 2, modo, ...extra, tam: cfg.tamanhos, p, fixos: p.vagas.map((v, k) => p.dadas.includes(k)), dig: {}, erros: 0, dicas: 0, pistas: 0, pista: -1, seg: 0, fim: false };
       montar();
+      const vazio = !p.dadas.length;
       if (!S.escuro) { S.escuro = true; falar('Aqui é tudo no escuro: o número fica onde você soltar, certo ou errado. Só no fim você descobre!', 'feliz'); }
-      else if (modo === 'fase' && dados % 5 === 1 && dados <= 36) falar(`Sabor novo: ${SABORES[saborDe(dados)][0]}! Agora os números têm de ${faixa(J.tam)} dígitos.`, 'feliz');
-      else falar(INICIO[vez++ % INICIO.length]);
+      else if (modo === 'diario') falar(`Desafio de ${DIAS[diaDe(dados).getDay()].toLowerCase()}: o mesmo jogo para o dia todo. ${diaDe(dados).getDay() === 1 ? 'Segunda é o mais leve da semana.' : diaDe(dados).getDay() ? 'A semana vai apertando até domingo.' : 'Domingo é o mais duro da semana!'}`, 'feliz');
+      else if (modo === 'fase' && dados > 40 && dados % 40 === 1) falar(`Volta ${Math.floor(dados / 40) + 1}! Os sabores voltam com tabuleiros maiores, menos algarismos e nenhum número pronto.`, 'feliz');
+      else if (modo === 'fase' && dados % 5 === 1 && dados > 1) falar(`Sabor novo: ${SABORES[saborDe(dados)][0]}! Números de ${faixa(comprimentos(p))} dígitos${vazio ? ', e nenhum vem pronto' : ''}.`, 'feliz');
+      else falar(vazio ? SEM_PRONTO[vez++ % SEM_PRONTO.length] : INICIO[vez++ % INICIO.length]);
       salvar();
     }, 30);
   }
@@ -110,7 +134,7 @@
   function montar() {
     const { linhas, colunas, vagas } = J.p;
     sel = null; mao = null; alvo = -1; fixas = {}; passado = []; desarmarTroca();
-    pintarSabor(J.modo === 'fase' ? saborDe(J.nivel) : Math.max(...J.tam) - 3);
+    pintarSabor(J.modo === 'fase' ? saborDe(J.nivel) : J.modo === 'diario' ? diaDe(J.dia).getDay() : Math.max(...J.tam) - 3);
     por = Array.from({ length: linhas * colunas }, () => [-1, -1]);
     vagas.forEach((v, k) => v.casas.forEach(i => { por[i][v.d] = k; }));
     J.fixos.forEach((f, k) => f && fixar(k));
@@ -124,8 +148,9 @@
     chips = Object.fromEntries([...$('lista').querySelectorAll('.num')].map(b => [b.dataset.n, b]));
     $('lista').scrollTop = 0;
 
-    $('fase').textContent = J.modo === 'fase' ? `Fase ${J.nivel}` : 'Jogo livre';
-    $('sabor').textContent = `${J.modo === 'fase' ? SABORES[saborDe(J.nivel)][0] + ', n' : 'N'}úmeros de ${faixa(J.tam)} dígitos`;
+    $('fase').textContent = J.modo === 'fase' ? `Fase ${J.nivel}` : J.modo === 'diario' ? 'Desafio do dia' : 'Jogo livre';
+    const nums = `úmeros de ${faixa(comprimentos(J.p))} dígitos${J.p.dadas.length ? '' : ', nenhum pronto'}`;
+    $('sabor').textContent = J.modo === 'fase' ? `${nomeSabor(J.nivel)}, n${nums}` : J.modo === 'diario' ? `${DIAS[diaDe(J.dia).getDay()]}, n${nums}` : 'N' + nums;
     $('dif').textContent = J.p.dif;
     medir(); pintar(); relogio();
   }
@@ -146,11 +171,14 @@
     inteira.forEach((x, k) => x && usados.add(lido(k)));
     const naMao = arrasto?.vivo ? arrasto.num : mao, origem = arrasto?.vivo ? arrasto.origem : -1;
     const linha = new Set(sel ? vaga(sel.v).casas : []), mira = new Set(naMao && alvo >= 0 ? vaga(alvo).casas : []), saindo = new Set(origem >= 0 ? vaga(origem).casas : []);
+    // A pista some quando a fileira fica certa (pela pessoa ou por revelação).
+    if (J.pista >= 0 && (J.fixos[J.pista] || lido(J.pista) === vaga(J.pista).num)) J.pista = -1;
+    const pista = new Set(J.pista >= 0 ? vaga(J.pista).casas : []);
     casas.forEach((el, i) => {
       if (el.classList.contains('v')) return;
       const cheia = por[i].some(k => k >= 0 && inteira[k]);
       el.className = 'c' + (fixas[i] ? ' g' : cheia ? ' f' : J.dig[i] ? ' r' : '') + (linha.has(i) ? ' s' : '') +
-        (sel?.i === i ? ' k' : '') + (mira.has(i) ? ' t' : '') + (saindo.has(i) && !fixas[i] ? ' o' : '');
+        (sel?.i === i ? ' k' : '') + (mira.has(i) ? ' t' : '') + (saindo.has(i) && !fixas[i] ? ' o' : '') + (pista.has(i) ? ' p' : '');
       el.textContent = digito(i) ?? '';
     });
     for (const n in chips) {
@@ -160,6 +188,7 @@
     $('postos').textContent = `${usados.size} de ${J.p.vagas.length}`;
     $('b-desfazer').disabled = !passado.length;
     $('b-apagar').disabled = !sel || J.fixos[sel.v];
+    $('b-dica').textContent = J.pista >= 0 ? 'Revelar' : 'Dica';
   }
 
   // Leva a lista até os números do tamanho da fileira escolhida.
@@ -278,17 +307,36 @@
     }
   }
 
-  // A dica revela a fileira escolhida (ou a que já tem mais dígitos fixos) e a trava.
+  // A dica tem dois passos. O primeiro aponta uma fileira que a lógica já resolve
+  // com o que está certo na grade e diz por quê. O segundo revela essa fileira e a trava.
+  const PORQUE = {
+    so: 'Com os dígitos que já cruzam esta fileira, só um número da lista cabe nela.',
+    um: 'Tem um número da lista que só cabe nesta fileira, em nenhum outro lugar.',
+    cruz: 'Compare as opções desta fileira com as das fileiras que a cortam: só uma combina com todos os cruzamentos.',
+  };
   function dica() {
     if (!J || J.fim) return;
-    let k = sel && !J.fixos[sel.v] ? sel.v : -1;
-    if (k < 0) {
-      const errada = v => lido(v) !== vaga(v).num, sabidos = v => vaga(v).casas.filter(i => fixas[i]).length / vaga(v).casas.length;
-      k = J.fixos.map((f, v) => v).filter(v => !J.fixos[v] && errada(v)).sort((a, b) => sabidos(b) - sabidos(a))[0];
-    }
+    if (J.pista >= 0) { revelar(J.pista); return; }
+    const certas = J.p.vagas.map((v, k) => k).filter(k => J.fixos[k] || lido(k) === vaga(k).num);
+    const r = Gerador.pista(J.p.vagas, certas);
+    if (!r) { revelar(J.p.vagas.findIndex((v, k) => !certas.includes(k))); return; }
+    // Prefere a fileira escolhida, depois uma que a cruza, depois uma ainda vazia.
+    const cruza = k => sel && vaga(k).casas.some(i => vaga(sel.v).casas.includes(i));
+    const peso = ([k, , tipo]) => (sel?.v === k ? 8 : 0) + (cruza(k) ? 3 : 0) + (lido(k).trim() ? 0 : 2) + (tipo === 'so' ? 1 : 0);
+    const [k, , tipo] = r.certos.reduce((a, b) => (peso(b) > peso(a) ? b : a));
+    const antes = sel && sel.v !== k && !J.fixos[sel.v] && lido(sel.v) !== vaga(sel.v).num;
+    J.pista = k; J.pistas = (J.pistas || 0) + 1;
+    sel = { v: k, i: vaga(k).casas[0] }; mao = null;
+    nota(784, 0, 0.18, 'sine', 0.08);
+    falar((antes ? 'A fileira escolhida ainda não sai. Olhe esta: ' : '') + PORQUE[r.cruzou ? 'cruz' : tipo] + ' Se precisar, clique em Revelar.');
+    pintar(); mostrarGrupo(); salvar();
+  }
+
+  function revelar(k) {
+    if (k < 0) return;
     const num = vaga(k).num;
     J.p.vagas.forEach((v, x) => { if (x !== k && !J.fixos[x] && lido(x) === num) retirar(x); });
-    J.dicas++; J.fixos[k] = true;
+    J.dicas++; J.fixos[k] = true; J.pista = -1;
     fixar(k);
     sel = null; mao = null; passado = [];
     nota(880, 0, 0.3, 'sine');
@@ -419,21 +467,26 @@
 
   // ---------- fim de jogo e histórico ----------
   // 60% precisão + 40% ritmo, menos 10% por dica. O tempo esperado cresce com a dificuldade.
-  function desempenho(colocados, erros, dicas, seg, dif) {
+  function desempenho(colocados, erros, dicas, seg, dif, pistas = 0) {
     const precisao = colocados / Math.max(1, colocados + erros), esperado = colocados * (8 + dif * 0.04);
-    return Math.round(1000 * (0.6 * precisao + 0.4 * Math.min(1, esperado / Math.max(1, seg))) * 0.9 ** dicas);
+    return Math.round(1000 * (0.6 * precisao + 0.4 * Math.min(1, esperado / Math.max(1, seg))) * 0.9 ** dicas * 0.97 ** pistas);
   }
 
   function vencer() {
     J.fim = true;
     const total = J.p.vagas.length, colocados = Math.max(0, total - J.p.dadas.length - J.dicas), est = pontuarEstrelas(), seg = Math.round(J.seg);
-    const h = { quando: Date.now(), modo: J.modo, nivel: J.nivel, tam: J.tam, nums: total, seg, erros: J.erros, dicas: J.dicas, est, dif: J.p.dif, des: desempenho(colocados, J.erros, J.dicas, seg, J.p.dif) };
+    const h = { quando: Date.now(), modo: J.modo, nivel: J.nivel, dia: J.dia, tam: comprimentos(J.p), nums: total, seg, erros: J.erros, dicas: J.dicas, pistas: J.pistas || 0, est, dif: J.p.dif, des: desempenho(colocados, J.erros, J.dicas, seg, J.p.dif, J.pistas || 0) };
     const melhor = Math.max(0, ...H.map(x => x.des)), maisDificil = Math.max(0, ...H.map(x => x.dif)), primeira = !H.length;
     H.push(h);
     const gravou = guarda.gravar('historico', H);
     if (J.modo === 'fase') {
       S.estrelas[J.nivel] = Math.max(S.estrelas[J.nivel] || 0, est);
       S.liberado = Math.max(S.liberado, J.nivel + 1);
+    }
+    if (J.modo === 'diario') {
+      S.diario ??= {};
+      const antes = S.diario[J.dia];
+      if (!antes || seg < antes.seg) S.diario[J.dia] = { seg, est, erros: J.erros };
     }
     salvar();
     pintar();
@@ -442,19 +495,22 @@
     chover();
     $('b-trocar').textContent = 'Continuar';
     $('v-estrelas').innerHTML = [1, 2, 3].map(x => estrela(x <= est)).join('');
-    $('t-vitoria').textContent = J.modo === 'fase' ? `Fase ${J.nivel} concluída!` : 'Jogo concluído!';
+    $('t-vitoria').textContent = J.modo === 'fase' ? `Fase ${J.nivel} concluída!` : J.modo === 'diario' ? 'Desafio do dia concluído!' : 'Jogo concluído!';
+    const seq = sequencia();
     $('v-frase').textContent = !gravou ? 'O navegador não deixou gravar este resultado no histórico.'
+      : J.modo === 'diario' ? (seq > 1 ? `${seq} dias seguidos de desafio! Amanhã tem outro.` : 'Amanhã tem outro desafio. Volte para começar uma sequência!')
       : primeira ? 'Primeiro resultado gravado no seu histórico.'
       : h.des > melhor ? 'Seu melhor desempenho até hoje!'
       : h.dif > maisDificil ? 'O jogo mais difícil que você já venceu!'
       : 'Resultado gravado no seu histórico.';
     $('v-numeros').innerHTML = cartoes([['Tempo', fmt(seg), `${total} números`], ['Desempenho', h.des, 'de 1000'], ['Dificuldade', h.dif, 'de 1000'], ['Erros', h.erros, h.erros === 1 ? 'vez fora do lugar' : 'vezes fora do lugar']]);
-    $('v-seguir').textContent = J.modo === 'fase' ? `Ir para a fase ${J.nivel + 1}` : 'Mais um igual';
+    $('v-seguir').textContent = J.modo === 'fase' ? `Ir para a fase ${J.nivel + 1}` : J.modo === 'diario' ? `Voltar para a fase ${S.liberado}` : 'Mais um igual';
+    rotuloDiario();
     setTimeout(() => { $('d-vitoria').showModal(); $('v-seguir').focus(); }, calmo.matches ? 200 : 900);
   }
 
   const COR = { des: '#2a78d6', dif: '#d6336c' };
-  const titulo = h => (h.modo === 'fase' ? `Fase ${h.nivel}` : 'Livre');
+  const titulo = h => (h.modo === 'fase' ? `Fase ${h.nivel}` : h.modo === 'diario' ? 'Desafio' : 'Livre');
   function faixa(t) {
     if (t.length === 1) return `${t[0]}`;
     return t.at(-1) - t[0] === t.length - 1 ? `${t[0]} a ${t.at(-1)}` : `${t.slice(0, -1).join(', ')} e ${t.at(-1)}`;
@@ -556,7 +612,8 @@
         const n = k * 5 + x, e = S.estrelas[n] || 0, atual = J?.modo === 'fase' && J.nivel === n && !J.fim;
         return `<button data-n="${n}" class="${atual ? 'agora' : ''}" ${n > S.liberado ? 'disabled' : ''} aria-label="Fase ${n}${n > S.liberado ? ', bloqueada' : e ? `, ${e} estrelas` : ''}">${n}<i>${estrela(1).repeat(e)}</i></button>`;
       }).join('');
-      return `<div style="--f:${s[1]};--k:${s[2]};--o:${s[3]};--t:${s[6]}"><div><b>${s[0]}</b><small>números de ${faixa(Gerador.fase(k * 5 + 1).tamanhos)} dígitos</small></div><span>${bts}</span></div>`;
+      const c = Gerador.fase(k * 5 + 1);
+      return `<div style="--f:${s[1]};--k:${s[2]};--o:${s[3]};--t:${s[6]}"><div><b>${nomeSabor(k * 5 + 1)}</b><small>${faixa(c.tamanhos)} dígitos${c.dadas ? '' : ' · nenhum pronto'}</small></div><span>${bts}</span></div>`;
     }).join('');
     $('d-fases').showModal();
     $('mapa').querySelector('.agora')?.focus();
@@ -583,18 +640,34 @@
     $('d-livre').close(); comecar('livre', S.livre);
   };
 
-  const repetir = passo => (J.modo === 'fase' ? comecar('fase', J.nivel + passo) : comecar('livre', { tam: J.tam, tab: J.tab, dif: J.dificuldade }));
+  const repetir = passo => (J.modo === 'fase' ? comecar('fase', J.nivel + passo) : J.modo === 'diario' ? comecar('fase', S.liberado) : comecar('livre', { tam: J.tam, tab: J.tab, dif: J.dificuldade }));
   // Trocar de jogo no meio perde o que foi feito, então pede um segundo clique.
   let armado;
-  function desarmarTroca() { clearTimeout(armado); armado = 0; $('b-trocar').textContent = 'Sortear outro'; }
+  function desarmarTroca() { clearTimeout(armado); armado = 0; $('b-trocar').textContent = J?.modo === 'diario' ? 'Voltar às fases' : 'Sortear outro'; }
   $('b-trocar').onclick = () => {
     if (J.fim) { repetir(1); return; }
-    const mexeu = J.dicas || Object.keys(J.dig).length;
-    if (mexeu && !armado) { $('b-trocar').textContent = 'Perder este jogo?'; armado = setTimeout(desarmarTroca, 3500); return; }
+    const mexeu = J.dicas || J.pistas || Object.keys(J.dig).length;
+    if (mexeu && !armado) { $('b-trocar').textContent = J.modo === 'diario' ? 'Largar o desafio?' : 'Perder este jogo?'; armado = setTimeout(desarmarTroca, 3500); return; }
     desarmarTroca(); repetir(0);
   };
   $('v-seguir').onclick = () => { $('d-vitoria').close(); repetir(1); };
   $('v-historico').onclick = () => { $('d-vitoria').close(); abrirHistorico(); };
+
+  // O botão mostra a sequência de dias e se o de hoje já foi.
+  function rotuloDiario() {
+    const n = sequencia(), feito = S.diario?.[hoje()];
+    $('b-diario').innerHTML = `Desafio do dia${n ? `<span class="selo" aria-label="${n} ${n > 1 ? 'dias seguidos' : 'dia'}${feito ? ', o de hoje já foi' : ''}">${feito ? '✓ ' : ''}${n}</span>` : ''}`;
+  }
+  $('b-diario').onclick = () => {
+    const d = hoje(), feito = S.diario?.[d];
+    if (J?.modo === 'diario' && J.dia === d && !J.fim) { falar('Você já está no desafio de hoje.'); return; }
+    if (feito) {
+      const n = sequencia();
+      falar(`O desafio de hoje já foi, em ${fmt(feito.seg)}${n > 1 ? `, e são ${n} dias seguidos` : ''}. Amanhã tem outro!`, 'feliz');
+      return;
+    }
+    comecar('diario', d);
+  };
 
   const rotuloSom = () => { $('b-som').textContent = S.som ? 'Som ligado' : 'Som desligado'; $('b-som').setAttribute('aria-pressed', S.som); };
   $('b-som').onclick = () => { S.som = !S.som; rotuloSom(); nota(659); salvar(); };
@@ -618,7 +691,7 @@
   olho.observe($('palco'));
   addEventListener('resize', () => { if ($('d-historico').open && H.length) grafico(); });
 
-  rotuloSom();
+  rotuloSom(); rotuloDiario();
   if (J && !J.fim) { montar(); falar(J.seg ? 'Que bom que você voltou! Seu jogo está como você deixou.' : INICIO[0], 'feliz'); }
   else comecar('fase', S.liberado);
 }

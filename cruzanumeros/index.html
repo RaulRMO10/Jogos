@@ -19,6 +19,7 @@
   <h1>Cruzanúmeros</h1>
   <nav>
     <a href="../index.html">Outros jogos</a>
+    <button id="b-diario">Desafio do dia</button>
     <button id="b-fases">Fases</button>
     <button id="b-livre">Jogo livre</button>
     <button id="b-historico">Meu histórico</button>
@@ -73,7 +74,7 @@
 </main>
 
 <dialog id="d-fases" aria-labelledby="t-fases"><form method="dialog"><h2 id="t-fases">Fases</h2><button class="fechar" aria-label="Fechar">×</button></form>
-  <p>Cada sabor traz tabuleiros maiores e números mais longos. Vencer uma fase libera a próxima.</p><div id="mapa"></div></dialog>
+  <p>Vencer uma fase libera a próxima, e cada uma é um pouco mais difícil que a anterior. Cada sabor muda o jeito do jogo: faixas estreitas de tamanho trazem muitos números parecidos, e os últimos vêm sem nenhum número pronto. Depois da fase 40 os sabores voltam, mais duros, sem fim.</p><div id="mapa"></div></dialog>
 
 <dialog id="d-livre" aria-labelledby="t-livre"><form method="dialog"><h2 id="t-livre">Jogo livre</h2><button class="fechar" aria-label="Fechar">×</button></form>
   <fieldset id="f-tam"><legend>Quantos dígitos os números podem ter</legend><div class="opcoes"></div></fieldset>
@@ -92,13 +93,15 @@
     <li><b>Mudou de ideia?</b> Arraste o número para outra fileira ou para fora da grade, use Apagar na fileira escolhida ou Desfazer (Ctrl+Z).</li>
     <li>Pôr um número por cima troca os dígitos do cruzamento, e o que ficou incompleto volta para a lista.</li>
     <li>Só volta para a lista o que não tem como entrar: tamanho diferente, ou um dígito de cor forte (que já veio pronto) no caminho.</li>
+    <li><b>Dica</b> aponta uma fileira que já dá para descobrir com o que está certo na grade e explica por quê. Se ainda assim travar, <b>Revelar</b> mostra o número.</li>
+    <li><b>Desafio do dia</b>: um jogo novo por dia, o mesmo o dia inteiro. Segunda é o mais leve e domingo o mais duro. Faça todo dia para manter a sequência.</li>
   </ul>
   <h3>Como a pontuação funciona</h3>
   <ul>
-    <li><b>Dificuldade (0 a 1000)</b> é medida em cada jogo: quantidade de opções por fileira, raciocínio exigido e o quanto os números se parecem.</li>
-    <li><b>Desempenho (0 a 1000)</b> é 60% precisão e 40% ritmo. O tempo esperado cresce com a dificuldade, e cada dica tira 10%.</li>
+    <li><b>Dificuldade (0 a 1000)</b> é medida em cada jogo, resolvendo-o como uma pessoa faria: quantas opções há para olhar a cada passo, quantas jogadas certas existem em cada momento, quantas vezes é preciso comparar cruzamentos e o quanto os números se parecem. Ela nunca chega a 1000.</li>
+    <li><b>Desempenho (0 a 1000)</b> é 60% precisão e 40% ritmo. O tempo esperado cresce com a dificuldade. Cada número revelado tira 10% e cada dica, 3%.</li>
     <li><b>Erros</b> são contados em silêncio, a cada número posto fora do lugar, e só aparecem no fim.</li>
-    <li><b>Estrelas</b>: três com até 10% de erros sobre os números do jogo, duas com até 40%, uma acima disso. Cada dica vale por 3 erros.</li>
+    <li><b>Estrelas</b>: três com até 10% de erros sobre os números do jogo, duas com até 40%, uma acima disso. Cada dica vale por 1 erro e cada número revelado, por 3.</li>
   </ul></dialog>
 
 <dialog id="d-historico" class="largo" aria-labelledby="t-historico"><form method="dialog"><h2 id="t-historico">Meu histórico</h2><button class="fechar" aria-label="Fechar">×</button></form>
@@ -110,6 +113,7 @@
   <div class="acoes"><button id="v-historico">Ver histórico</button><button id="v-seguir" class="forte"></button></div></dialog>
 
 <canvas id="chuva" aria-hidden="true"></canvas>
+<script src="../sinal.js"></script>
 <script src="gerador.js"></script>
 <script src="jogo.js"></script>
 </body>

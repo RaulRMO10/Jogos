@@ -114,7 +114,8 @@ const Gerador = (() => {
 
   // Joga como uma pessoa: primeiro o que só cabe em um lugar, depois cruza os
   // candidatos entre vagas. Devolve null se travar; senão, o quanto deu trabalho.
-  function resolver(vagas, nums, dadas) {
+  // Com primeiro = true, para na primeira rodada que tem jogada certa e conta quais são (é a dica).
+  function resolver(vagas, nums, dadas, primeiro = false) {
     const casa = {}, cruz = vagas.map(() => []);
     vagas.forEach((v, k) => v.casas.forEach((i, p) => {
       if (casa[i]) { const [t, q] = casa[i]; cruz[k].push([p, t, q]); cruz[t].push([q, k, p]); }
@@ -122,7 +123,7 @@ const Gerador = (() => {
     }));
     const cand = vagas.map(v => nums.map((x, i) => i).filter(i => nums[i].length === v.casas.length));
     const posto = new Array(vagas.length).fill(-1), sabido = {};
-    let falta = vagas.length, rodadas = 0, cruzadas = 0, opcoes = 0;
+    let falta = vagas.length, rodadas = 0, cruzadas = 0, esforco = 0, cruzou = false;
     const colocar = (k, n) => {
       if (posto[k] >= 0) return;
       posto[k] = n; cand[k] = [n]; falta--;
@@ -134,13 +135,21 @@ const Gerador = (() => {
       vagas.forEach((v, k) => {
         if (posto[k] < 0) cand[k] = cand[k].filter(n => v.casas.every((i, p) => !sabido[i] || sabido[i] === nums[n][p]));
       });
-      const certos = [];
-      cand.forEach((c, k) => { if (posto[k] < 0 && c.length === 1) certos.push([k, c[0]]); });
+      // Quanto há para olhar: todas as opções de todas as fileiras abertas.
+      let olhar = 0;
+      cand.forEach((c, k) => { if (posto[k] < 0) olhar += c.length; });
+      const certos = [], visto = new Set();
+      cand.forEach((c, k) => { if (posto[k] < 0 && c.length === 1) { certos.push([k, c[0], 'so']); visto.add(k); } });
       const onde = {};
       cand.forEach((c, k) => { if (posto[k] < 0) c.forEach(n => (onde[n] = onde[n] || []).push(k)); });
-      for (const n in onde) if (onde[n].length === 1) certos.push([onde[n][0], +n]);
+      for (const n in onde) if (onde[n].length === 1 && !visto.has(onde[n][0])) { certos.push([onde[n][0], +n, 'um']); visto.add(onde[n][0]); }
       if (certos.length) {
-        rodadas++; opcoes += certos.length;
+        if (primeiro) return { certos, cruzou };
+        // Achar a primeira jogada certa custa olhar / quantas há; achar todas, olhar × (1 + 1/2 + ... + 1/n).
+        let h = 0;
+        for (let x = 1; x <= certos.length; x++) h += 1 / x;
+        esforco += olhar * h;
+        rodadas++;
         certos.forEach(([k, n]) => colocar(k, n));
         continue;
       }
@@ -154,20 +163,19 @@ const Gerador = (() => {
         }
       });
       if (!mudou) return null;
-      cruzadas++;
+      // Sem jogada direta: comparar os cruzamentos é bem mais trabalhoso.
+      esforco += 3 * olhar;
+      cruzadas++; cruzou = true;
     }
-    return { nota: rodadas + cruzadas * 4, rodadas, cruzadas };
+    return primeiro ? null : { rodadas, cruzadas, esforco };
   }
 
-  // Dificuldade de 0 a 1000, medida no jogo pronto: quantas opções cada vaga tem
-  // no começo, quanto raciocínio encadeado ele exige e o quanto os números se parecem.
-  function medir(vagas, nums, dadas, nota) {
-    const livres = nums.filter((x, k) => !dadas.includes(k)), grupo = {};
-    livres.forEach(x => { grupo[x.length] = (grupo[x.length] || 0) + 1; });
-    const busca = livres.reduce((s, x) => s + Math.log2(1 + grupo[x.length]) * (0.7 + 0.06 * x.length), 0);
+  // Dificuldade de 0 a 1000, a partir do esforço do resolvedor. Algarismos repetidos
+  // deixam os números parecidos e pesam um pouco mais. A escala nunca chega a 1000.
+  function medir(nums, res) {
     const digitos = new Set(nums.join('')).size;
-    const esforco = busca * (1 + Math.min(nota, 25) / 40) * (1 + (10 - digitos) * 0.06);
-    return Math.round(1000 * (1 - Math.exp(-esforco / 130)));
+    const e = res.esforco * (1 + (10 - digitos) * 0.04);
+    return Math.round(1000 * (1 - Math.exp(-((e / 1900) ** 0.45))));
   }
 
   // Escolhe os números que já vêm preenchidos. porte 0 = o mais curto, 1 = o mais longo.
@@ -200,7 +208,7 @@ const Gerador = (() => {
       const dadas = sortearDadas(r, vagas, cfg.dadas + extra * Math.ceil(vagas.length / 40), cfg.porte);
       if (dadas.length > vagas.length / 2) return null;
       const res = resolver(vagas, nums, dadas);
-      if (res) return { n, vagas, nums, dadas, dif: medir(vagas, nums, dadas, res.nota) };
+      if (res) return { n, vagas, nums, dadas, dif: medir(nums, res), cruzadas: res.cruzadas };
     }
     return null;
   }
@@ -217,63 +225,96 @@ const Gerador = (() => {
   }
 
   // Sorteia vários jogos e fica com o de dificuldade mais próxima do alvo da fase.
+  // Fases altas preferem jogos que obrigam a cruzar opções (cfg.cruzar vezes, no mínimo).
+  // Com cfg.fixo o relógio não entra na conta: a mesma semente dá sempre o mesmo jogo.
   function gerar(cfg, semente = Math.floor(Math.random() * 2 ** 31)) {
     const r = sorteio(semente), opcoes = [], fim = Date.now() + (cfg.prazo || 800);
-    const erro = j => Math.abs(j.dif - cfg.alvo) + (j.dif > (cfg.piso || 0) ? 0 : 1000);
-    let densidade = cfg.alvo ? 0.42 + cfg.alvo / 5000 : cfg.densidade;
+    const erro = j => Math.abs(j.dif - cfg.alvo) + (j.dif > (cfg.piso || 0) ? 0 : 1000) + Math.max(0, (cfg.cruzar || 0) - j.cruzadas) * 12;
+    let densidade = cfg.alvo ? 0.4 + cfg.alvo / 5000 : cfg.densidade;
     for (let k = 0; k < 80 && opcoes.length < (cfg.alvo ? 24 : 7); k++) {
       const j = umJogo(r, { ...cfg, densidade });
       if (j) opcoes.push(j);
       // Saiu fácil demais, enche mais a grade; saiu difícil demais, esvazia.
-      if (j && cfg.alvo) densidade = Math.min(0.66, Math.max(0.36, densidade + (cfg.alvo - j.dif) / 2500 + (r() - 0.5) * 0.03));
-      if (opcoes.length && (Date.now() > fim || (cfg.alvo && j && erro(j) <= 6))) break;
+      if (j && cfg.alvo) densidade = Math.min(0.68, Math.max(0.34, densidade + (cfg.alvo - j.dif) / 2500 + (r() - 0.5) * 0.03));
+      if (opcoes.length && ((!cfg.fixo && Date.now() > fim) || (cfg.alvo && j && erro(j) <= 6))) break;
     }
     if (!opcoes.length) return null;
     opcoes.sort((a, b) => (cfg.alvo ? erro(a) - erro(b) : a.dif - b.dif));
     return aparar(opcoes[cfg.alvo ? 0 : Math.round(cfg.exigencia * (opcoes.length - 1))]);
   }
 
+  // Para a dica: com as fileiras que já estão certas, quais a lógica resolve agora.
+  function pista(vagas, certas) {
+    return resolver(vagas, vagas.map(v => v.num), certas, true);
+  }
+
   const intervalo = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
 
-  // menor e maior número de dígitos, variedade de algarismos (menos = números mais parecidos), lados das 5 fases
+  // O que mais pesa não é o tamanho dos números, e sim quantos números do mesmo
+  // tamanho disputam cada fileira. Por isso os sabores alternam faixas largas com
+  // faixas estreitas (muitos números parecidos) e vão tirando as portas de entrada.
+  // tamanhos, variedade de algarismos, lados das 5 fases, números prontos, porte do pronto, cruzamentos exigidos
   const SABORES = [
-    [3, 6, 10, [12, 12, 13, 13, 13]], [3, 7, 9, [14, 14, 14, 14, 14]], [3, 8, 8, [15, 15, 15, 15, 16]], [3, 9, 7, [16, 16, 16, 16, 17]],
-    [3, 10, 7, [17, 17, 18, 18, 18]], [4, 10, 6, [19, 19, 19, 19, 19]], [4, 10, 5, [19, 19, 19, 20, 20]], [5, 10, 4, [20, 20, 20, 20, 20]],
+    [[3, 6], 10, [12, 12, 13, 13, 13], 1, 1, 0],
+    [[3, 7], 9, [13, 14, 14, 14, 14], 1, 0.8, 0],
+    [[4, 6], 8, [14, 14, 15, 15, 15], 1, 0.5, 1],
+    [[3, 8], 7, [15, 16, 16, 16, 16], 1, 0.3, 1],
+    [[5, 7], 6, [16, 16, 17, 17, 17], 1, 0, 2],
+    [[4, 9], 5, [17, 18, 18, 18, 18], 1, 0, 2],
+    [[4, 6], 5, [18, 18, 18, 19, 19], 0, 0, 3],
+    [[4, 8], 4, [19, 19, 20, 20, 20], 0, 0, 3],
   ];
 
-  const CURVA = [[1, 480], [5, 570], [10, 620], [15, 660], [20, 700], [25, 735], [30, 765], [35, 795], [40, 820], [80, 880]];
+  // Dificuldade-alvo por fase. Sobe rápido no começo e continua subindo sem teto.
+  const CURVA = [[1, 430], [5, 500], [10, 580], [15, 640], [20, 690], [25, 735], [30, 775], [35, 810], [40, 840],
+    [60, 885], [80, 915], [120, 945], [200, 970], [400, 985]];
   function alvo(nivel) {
     for (let k = 1; k < CURVA.length; k++) {
       const [a, da] = CURVA[k - 1], [b, db] = CURVA[k];
       if (nivel <= b) return Math.round(da + (db - da) * (nivel - a) / (b - a));
     }
-    return 880;
+    return 985;
   }
 
-  // 8 sabores de 5 fases, com tabuleiros e números cada vez maiores. Depois da 40, segue sem fim.
+  // 8 sabores de 5 fases. Depois da 40 os sabores voltam (volta 2, 3...) com tabuleiros
+  // maiores, menos algarismos, nenhum número pronto e mais cruzamentos.
   function fase(nivel) {
-    const [menor, maior, variedade, lados] = SABORES[Math.min(7, Math.floor((nivel - 1) / 5))];
+    const [faixa, variedade, lados, dadas, porte, cruzar] = SABORES[Math.floor((nivel - 1) / 5) % 8];
+    const volta = Math.floor((nivel - 1) / 40);
     return {
-      n: nivel > 40 ? 20 : lados[(nivel - 1) % 5],
-      tamanhos: intervalo(menor, maior),
-      variedade: nivel > 55 ? 3 : variedade,
-      dadas: 1,
-      porte: Math.max(0, 1 - nivel / 35),
+      n: volta ? Math.min(21, 18 + volta + (nivel % 5 > 2)) : lados[(nivel - 1) % 5],
+      tamanhos: intervalo(...faixa),
+      variedade: volta ? Math.max(3, 5 - volta) : variedade,
+      dadas: volta ? 0 : dadas,
+      porte: volta ? 0 : porte,
+      cruzar: volta ? 3 + volta : cruzar,
       alvo: alvo(nivel),
-      prazo: nivel > 20 ? 1300 : 900,
+      prazo: nivel > 80 ? 2000 : nivel > 20 ? 1400 : 900,
     };
   }
 
+  // Desafio do dia: o mesmo jogo para o dia inteiro, mais fácil na segunda e mais duro no domingo.
+  const SEMANA = [ // domingo primeiro, como o getDay()
+    [[4, 6], 3, 20, 0, 960, 4], [[3, 7], 8, 14, 1, 640, 1], [[4, 6], 7, 15, 1, 720, 1], [[3, 8], 6, 16, 1, 780, 2],
+    [[5, 7], 5, 17, 1, 830, 2], [[4, 7], 4, 18, 0, 880, 3], [[4, 6], 4, 19, 0, 925, 3],
+  ];
+  function diario(data) {
+    const [faixa, variedade, n, dadas, meta, cruzar] = SEMANA[data.getDay()];
+    return { n, tamanhos: intervalo(...faixa), variedade, dadas, porte: 0, alvo: meta, cruzar, fixo: true,
+      semente: data.getFullYear() * 10000 + (data.getMonth() + 1) * 100 + data.getDate() };
+  }
+
   function livre(tamanhos, tabuleiro, dificuldade) {
-    const x = { facil: 0, medio: 0.5, dificil: 1 }[dificuldade];
+    const x = { facil: 0, medio: 1, dificil: 2 }[dificuldade];
     return {
       // Só números curtos num tabuleiro grande demora demais para gerar, por isso o teto.
       n: Math.min({ pequeno: 13, medio: 16, grande: 19 }[tabuleiro], { 3: 11, 4: 15 }[Math.max(...tamanhos)] || 19),
       tamanhos: [...tamanhos].sort((a, b) => a - b),
-      densidade: 0.6, variedade: [10, 8, 6][x * 2], dadas: x ? 1 : 2, porte: 1 - x, exigencia: x,
+      variedade: [10, 8, 5][x], dadas: [2, 1, 0][x], porte: [1, 0.5, 0][x], cruzar: [0, 1, 3][x],
+      alvo: [450, 680, 900][x], prazo: 1200,
     };
   }
 
-  return { gerar, fase, livre };
+  return { gerar, fase, livre, diario, pista };
 })();
 if (typeof module !== 'undefined') module.exports = Gerador;
