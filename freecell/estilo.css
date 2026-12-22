@@ -1,0 +1,37 @@
+/* FreeCell: a mesa das paciências (../paciencia/mesa.css) com o feltro vinho. */
+:root {
+  --fundo-1: #1c050c;
+  --feltro: radial-gradient(120% 85% at 50% 35%, #8a2a43 0%, #6a1b30 36%, #43101f 66%, #1c050c 100%);
+  --topo-fundo: linear-gradient(180deg, rgba(26, 4, 11, 0.94), rgba(26, 4, 11, 0.6));
+  --janela-fundo: linear-gradient(180deg, #6a1d33, #2a0812);
+  --barra-fundo: linear-gradient(180deg, rgba(26, 4, 11, 0.5), rgba(26, 4, 11, 0.92));
+  --aviso-fundo: rgba(34, 6, 15, 0.95);
+  --camada-fundo: rgba(18, 3, 8, 0.62);
+  --texto-2: #e6c9d1;
+  --texto-3: #b88896;
+  --painel: rgba(30, 5, 13, 0.6);
+  --letra-verso: 'F';
+}
+
+/* a capa: as quatro células, duas com carta, e uma coluna em cores alternadas */
+.capa { height: 400px; }
+.capa .celula-capa { position: absolute; top: 0; width: 62px; height: 87px; border-radius: 8px; border: 2px solid rgba(255, 255, 255, 0.14); background: rgba(0, 0, 0, 0.22); box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.3); animation: entrar 0.5s ease backwards; }
+.capa .celula-capa .carta { left: -2px; top: -2px; }
+.capa .coluna-capa { position: absolute; left: 50%; top: 122px; width: var(--w); transform: translateX(-50%) rotate(4deg); }
+.capa .coluna-capa .carta { left: 0; }
+
+/* escolher o número do jogo */
+.escolha { display: grid; gap: 18px; }
+.linha-numero { display: flex; gap: 8px; }
+.linha-numero .entrada { flex: 1; font-variant-numeric: tabular-nums; }
+.linha-numero .botao { height: 44px; }
+.nota-numero { color: var(--texto-3); font-size: 12.5px; min-height: 1.2em; }
+.nota-numero.aviso-numero { color: #ffb3c0; }
+
+/* a coluna vazia não tem letra: recebe qualquer carta */
+.vaga-coluna { color: transparent; }
+.barra.estreita .so-largo { display: none; }
+
+@media (max-width: 860px) {
+  .capa { height: 252px; }
+}
