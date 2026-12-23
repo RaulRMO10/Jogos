@@ -317,3 +317,32 @@ dialog:has(.dlg-ap) { max-width: min(640px, 100vw - 24px); }
   .topo a.bt-som span { display: none; }
   #tab.t3d { height: calc(var(--tab3l) * 0.8); }
 }
+
+/* Acabamento: botões e opções que respondem ao mouse e ao clique, e janelas que abrem com uma mola leve. */
+.bt, .bt-som, #nav a, .niveis label, .lances button, .abas button, .tema-op { transition: background-color .2s, border-color .2s, color .2s, box-shadow .25s, opacity .2s, transform .3s cubic-bezier(.3, 1.45, .5, 1); }
+.bt:hover:not(:disabled) { transform: translateY(-1px); }
+.bt:active:not(:disabled) { transform: translateY(1px) scale(.98); transition-duration: .08s; }
+.bt-som:active, #nav a:active { transform: scale(.95); transition-duration: .08s; }
+.niveis label:hover { transform: translateX(2px); }
+.tema-op:hover { transform: translateY(-2px); }
+dialog[open] { animation: dialogo-abre .42s cubic-bezier(.3, 1.35, .5, 1); }
+dialog[open]::backdrop { animation: dialogo-fundo .3s ease; }
+@keyframes dialogo-abre { from { opacity: 0; transform: translateY(16px) scale(.95); } }
+@keyframes dialogo-fundo { from { opacity: 0; } }
+
+/* ---------- partida com um amigo ---------- */
+.sala-form { display: grid; gap: 12px; }
+.sala-form h2 { font: 700 18px/1.2 'Baloo 2', sans-serif; color: var(--cobalto); margin: 8px 0 0; }
+.campo-txt { display: grid; gap: 5px; font-weight: 700; color: var(--suave); font-size: 14px; }
+.campo-txt input { height: 46px; padding: 0 14px; border-radius: 11px; border: 2px solid var(--linha); background: var(--carta); color: var(--tinta); font: 600 17px Nunito, sans-serif; outline: none; transition: border-color .2s; }
+.campo-txt input:focus { border-color: var(--cobalto); }
+.campo-txt input.cod { text-transform: uppercase; letter-spacing: .3em; font: 700 22px 'Baloo 2', sans-serif; text-align: center; }
+.bt.largo { width: 100%; }
+.sala-erro { color: #c0392b; font-weight: 700; min-height: 1px; } .sala-erro:empty { display: none; }
+.sala-convite { display: grid; justify-items: center; gap: 8px; text-align: center; }
+.sala-convite > p:first-child { color: var(--suave); font-weight: 700; }
+.sala-cod { font: 700 46px/1 'Baloo 2', sans-serif; letter-spacing: .14em; color: var(--cobalto); }
+.sala-qr { width: min(230px, 70%); aspect-ratio: 1; background: #fff; border-radius: 14px; padding: 8px; box-shadow: inset 0 0 0 2px var(--linha); }
+.sala-qr svg { width: 100%; height: 100%; display: block; }
+.sala-link { font: 13px ui-monospace, Consolas, monospace; color: var(--suave); word-break: break-all; }
+.sala-cod-peq { color: var(--suave); } .sala-cod-peq b { color: var(--cobalto); letter-spacing: .1em; }

@@ -198,6 +198,11 @@ svg { flex: none; }
 .nivel-chip.facil { color: #6fd6a2; }
 .nivel-chip.medio { color: var(--ouro); }
 .nivel-chip.dificil { color: #ff8796; }
+.nivel-chip.amigo { color: #7dd3fc; } .nivel-chip.caiu { color: var(--texto-2); }
+/* na sala: quem caiu da conexão fica apagado até voltar (ou um bot jogar no lugar) */
+.lugar.sem-sinal .placa { opacity: 0.5; filter: grayscale(0.8); }
+.espera-dono { margin-top: 14px; }
+.rodape .espera-dono { margin: 0 auto 0 0; align-self: center; color: var(--texto-2); font-size: 14px; }
 .pontos { margin-left: 6px; display: flex; flex-direction: column; align-items: center; line-height: 1; padding: 5px 9px; border-radius: 12px; background: rgba(0, 0, 0, 0.28); min-width: 44px; }
 .pontos b { font-size: 20px; font-weight: 800; color: var(--texto); font-variant-numeric: tabular-nums; }
 .pontos small { font-size: 10px; color: var(--texto-3); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 2px; }
@@ -266,6 +271,10 @@ svg { flex: none; }
 .eu .lugar { min-width: 0; animation: none; }
 .mao { grid-area: mao; position: relative; height: calc(var(--cw) * 1.4 + 36px); width: var(--mao-w, 600px); touch-action: none; }
 .mao .carta { position: absolute; left: 0; bottom: 6px; transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1), box-shadow 0.2s; cursor: default; will-change: transform; }
+/* O leque fica no transform; o `translate` sobe a carta sob o mouse sem desmontar o leque. */
+.mao .carta { transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.25, 1), box-shadow 0.2s, filter 0.2s, translate 0.26s cubic-bezier(0.3, 1.45, 0.5, 1); }
+.mao.pode .carta:hover:not(.arrastando) { translate: 0 -10px; filter: brightness(1.03); }
+.mao .carta.arrastando { translate: none; }
 .mao.pode .carta { cursor: pointer; }
 .mao .carta.sel { box-shadow: 0 0 0 3px var(--ouro), 0 10px 22px rgba(0, 0, 0, 0.45); }
 .mao .carta.nova { box-shadow: 0 0 0 2px #6fe0a6, 0 0 16px rgba(111, 224, 166, 0.55), 0 3px 8px rgba(0, 0, 0, 0.32); }

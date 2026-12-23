@@ -161,7 +161,7 @@ const App = {
   telas: {}, atual: null,
   iniciar() {
     Dados.ler(); Livro.montar();
-    this.telas = { jogar: Jogar, aberturas: Aberturas, licoes: Licoes, erros: Erros, historico: Historico, revisao: Revisao };
+    this.telas = { jogar: Jogar, amigo: Amigo, aberturas: Aberturas, licoes: Licoes, erros: Erros, historico: Historico, revisao: Revisao };
     Object.entries(Analise.CLASSES).forEach(([k, c]) => (CORES_SELO.claro[k] = c.cor));
     this.aparencia();
     Motor.aoFalhar = () => this.falar('O motor de análise não abriu neste navegador. Tente no Chrome ou no Edge.', { humor: 'alerta' });
@@ -171,6 +171,8 @@ const App = {
     addEventListener('hashchange', () => this.ir());
     addEventListener('keydown', e => { if (!e.target.closest('input,textarea,select,dialog,.tb-casas') && !e.ctrlKey && !e.altKey && !e.metaKey) this.atual?.tecla?.(e); });
     addEventListener('pagehide', () => Jogar.guardar());
+    // Quem chega por um convite (/e/CODIGO) vai direto para a sala.
+    if (/[?&]s=[A-Za-z]{4}\b/.test(location.search)) history.replaceState(null, '', location.pathname + location.search + '#amigo');
     this.ir();
     setTimeout(() => Motor.ligar(), 300);
   },

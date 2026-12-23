@@ -1,0 +1,38 @@
+/* Acabamento comum das mesas de cartas (Caxeta, Truco, Pôquer, Paciência e FreeCell). Vem depois do estilo de cada jogo:
+   botões que respondem ao mouse e ao clique, janelas que abrem com mola, sombra de carta erguida nas que voam
+   e barras de rolagem discretas. */
+:root { --mola: cubic-bezier(.2, .8, .2, 1); --pula: cubic-bezier(.3, 1.45, .5, 1); }
+
+/* ---------- botões ---------- */
+.botao { transition: transform .3s var(--pula), translate .25s var(--mola), filter .2s, background .2s, border-color .2s, box-shadow .25s, opacity .2s, color .2s; }
+.botao:hover:not(:disabled) { translate: 0 -1px; }
+.botao:active:not(:disabled) { translate: 0 1px; transform: scale(.97); transition-duration: .08s; }
+.botao-ouro:hover:not(:disabled) { box-shadow: 0 10px 26px rgba(232, 169, 30, .45), inset 0 1px 0 rgba(255, 255, 255, .55); }
+.botao-fantasma:hover:not(:disabled) { border-color: rgba(255, 255, 255, .28); }
+.botao-icone { transition: background .2s, color .2s, transform .3s var(--pula); }
+.botao-icone:active { transform: scale(.9); transition-duration: .08s; }
+.botao-icone svg { transition: transform .35s var(--pula); }
+.botao-icone:hover svg { transform: scale(1.08); }
+.voltar { transition: color .2s, background .2s; }
+.voltar svg { transition: transform .35s var(--pula); }
+.voltar:hover svg { transform: translateX(-3px); }
+.modo { transition: border-color .2s, background .2s, transform .35s var(--pula), box-shadow .3s; }
+.modo:hover { transform: translateY(-2px); box-shadow: 0 12px 26px -14px rgba(0, 0, 0, .7); }
+.modo:active { transform: translateY(0) scale(.985); transition-duration: .08s; }
+
+/* ---------- janelas ---------- */
+.camada { animation: camada-entra .3s ease both; }
+.janela { animation: janela-entra .46s var(--pula) both; }
+@keyframes camada-entra { from { opacity: 0; backdrop-filter: blur(0); } }
+@keyframes janela-entra { from { opacity: 0; transform: translateY(18px) scale(.94); } }
+.janela { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
+
+/* ---------- cartas ---------- */
+/* em voo, a carta está erguida da mesa: sombra maior e mais macia */
+.voo .carta:not(.coringa):not(.manilha) { box-shadow: 0 18px 34px -8px rgba(0, 0, 0, .5), 0 4px 10px rgba(0, 0, 0, .28), 0 0 0 1px rgba(60, 40, 10, .18) inset; }
+.voo .carta.verso { box-shadow: 0 18px 34px -8px rgba(0, 0, 0, .55), 0 4px 10px rgba(0, 0, 0, .3), 0 0 0 1px rgba(0, 0, 0, .3) inset; }
+
+@media (prefers-reduced-motion: reduce) {
+  .camada, .janela { animation: none; }
+  .botao, .botao-icone, .modo { transition: none; }
+}

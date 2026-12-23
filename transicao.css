@@ -1,0 +1,22 @@
+/* Transição entre as páginas (tela inicial e jogos), no Chrome e no Edge. Os outros navegadores só trocam de página.
+   Quem anima é sempre a página que chega: o jogo, ao entrar; a tela inicial (html.inicio), ao voltar.
+   O "@view-transition { navigation: auto }" fica num <style> no <head> de cada página: o Chrome decide se anima
+   quando lê o <body>, e um .css que ainda estiver chegando nessa hora desligaria a transição. */
+
+/* entrando num jogo: a tela inicial recua e some, o cartão escolhido vem para perto, o jogo aparece */
+::view-transition-old(root) { animation: vt-recua .42s cubic-bezier(.4, 0, .2, 1) both; }
+::view-transition-new(root) { animation: vt-chega .55s cubic-bezier(.2, .8, .2, 1) .06s both; }
+::view-transition-group(palco) { z-index: 2; animation-duration: .5s; }
+::view-transition-old(palco) { animation: vt-mergulha .5s cubic-bezier(.5, 0, .3, 1) both; }
+
+/* voltando para a tela inicial: o jogo encolhe e some, os cartões voltam, o do jogo que acabou pousa no lugar */
+html.inicio::view-transition-old(root) { animation: vt-encolhe .4s cubic-bezier(.4, 0, .2, 1) both; }
+html.inicio::view-transition-new(root) { animation: vt-volta .55s cubic-bezier(.2, .8, .2, 1) .05s both; }
+html.inicio::view-transition-new(palco) { animation: vt-pousa .6s cubic-bezier(.2, .9, .25, 1.05) .05s both; }
+
+@keyframes vt-recua { to { opacity: 0; transform: scale(.94); } }
+@keyframes vt-chega { from { opacity: 0; transform: scale(1.035); } }
+@keyframes vt-mergulha { 40% { opacity: 1; } to { opacity: 0; transform: scale(1.9); } }
+@keyframes vt-encolhe { to { opacity: 0; transform: scale(.9); } }
+@keyframes vt-volta { from { opacity: 0; transform: scale(1.05); } }
+@keyframes vt-pousa { from { opacity: 0; transform: scale(1.45); } }

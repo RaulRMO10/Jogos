@@ -47,14 +47,27 @@
   const baloes = {};
   const CANCELADO = Symbol('cancelado');
 
+  // Sala com amigos. modoSala: null (contra o computador), 'mesa' (criei a sala: a partida roda aqui e eu sou o juiz)
+  // ou 'conv' (entrei com o código: recebo a mesa pronta, virada para o meu lugar e só com as minhas cartas).
+  let modoSala = null;
+  let reserva = [];          // na mesa: o bot que joga por quem caiu da conexão
+  let evN = 0;               // recados da partida: na mesa, quantos saíram; no convidado, o último que entrou
+  let fila = [];             // no convidado: recados que ainda vão para a tela
+  let enviado = false;       // no convidado: mandei o meu lance e espero a mesa
+  const CHAVE_SALA = 'caxeta.sala.partida.v1';
+  const CORES_AMIGOS = [COR_EU, '#38bdf8', '#a3e635', '#f472b6', '#facc15'];
+  const contar = () => !modoSala; // os números do jogo são só das partidas contra o computador
+  const cerebro = i => bots[i] || reserva[i];
+
   const R = () => P.rodada;
   const ctx = () => Mesa.contexto(P);
-  const vel = () => (PREF.rapido ? 0.5 : 1);
+  // quem entrou na sala e ficou para trás acelera as animações até alcançar a mesa
+  const vel = () => (PREF.rapido ? 0.5 : 1) * (modoSala === 'conv' && fila.length > 1 ? 0.5 : 1);
   const unidade = n => Mesa.MODOS[P.modo].unidade[n === 1 ? 0 : 1];
   const quem = i => (i === EU ? 'Você' : P.jogadores[i].nome);
   async function pausa(ms) { const g = geracao; await espera(ms); if (g !== geracao) throw CANCELADO; }
   async function aguardar(pr) { const g = geracao; const r = await pr; if (g !== geracao) throw CANCELADO; return r; }
-  const salvar = () => { if (P) { P.ui = { ...(P.ui || {}), ordem: slots.map(s => s.c) }; gravar(CHAVE, P); } };
+  const salvar = () => { if (P && modoSala !== 'conv') { P.ui = { ...(P.ui || {}), ordem: slots.map(s => s.c) }; gravar(modoSala ? CHAVE_SALA : CHAVE, P); } };
 
   // As contas da minha mão (batida, quanto falta) só mudam quando a mesa muda: guardadas por estado.
   let memoChave = '', memo = {};
@@ -170,17 +183,29 @@
       box.append(linha);
       cont.append(box);
     }
+    Salao.montarInicio($('.preparo.painel'));
   }
 
   function mostrar(tela) {
     $('#inicio').hidden = tela !== 'inicio';
     $('#mesa').hidden = tela !== 'mesa';
+    if ($('#salao')) $('#salao').hidden = true;
     if (tela === 'inicio') { $('#topo-info').innerHTML = ''; montarInicio(); }
   }
 
   // ---------- Começar e continuar ----------
+  // A mesa limpa, sem nada da partida de antes.
+  function limparMesa() {
+    for (const id of ['fila-topo', 'lado-esq', 'lado-dir', 'eu', 'monte', 'vira', 'lixo', 'coringas', 'roleta', 'mao', 'aviso']) { const e = $('#' + id); if (e) { e.innerHTML = ''; delete e.dataset.html; } }
+    for (const e of elsMao.values()) e.remove();
+    elsMao.clear();
+    slots = []; selecionada = null; novaId = null; sugerida = null; distribuindo = null;
+    for (const k in baloes) delete baloes[k];
+  }
   function novaPartida() {
-    geracao++;
+    abandonar();
+    modoSala = null;
+    limparMesa();
     const jogadores = [{ nome: PREF.nome.trim() || 'Você', humano: true, cor: COR_EU }]
       .concat(PREF.adversarios.slice(0, PREF.qtd).map(a => ({ nome: a.nome.trim() || 'Bot', nivel: a.nivel, cor: a.cor })));
     P = Mesa.criar({ modo: PREF.modo, jogadores, dicas: PREF.dicas });
@@ -193,7 +218,9 @@
   }
 
   function continuar(salva) {
-    geracao++;
+    abandonar();
+    modoSala = null;
+    limparMesa();
     P = salva;
     bots = P.jogadores.map(j => (j.humano ? null : Bots.criar(j.nivel)));
     slots = (P.ui?.ordem || []).map(c => ({ id: proxId++, c }));
@@ -211,6 +238,9 @@
     if (perguntaResolver) { const r = perguntaResolver; perguntaResolver = null; r(false); }
     $('#pergunta').hidden = true;
     $('#voos').innerHTML = '';
+    reclamou = false; ocupado = false;
+    cancelarEsperas();
+    acorda();
     P = null;
   }
 
@@ -223,7 +253,9 @@
         const Rd = P.rodada;
         if (!Rd) { await iniciarRodada(); continue; }
         if (Rd.fase !== 'fim') {
-          if (Rd.vez === EU) await vezHumano(); else await vezBot(Rd.vez);
+          if (Rd.vez === EU) await vezHumano();
+          else if (P.jogadores[Rd.vez].remoto) await vezRemota(Rd.vez);
+          else await vezBot(Rd.vez);
           if (laco !== geracao) throw CANCELADO;
           continue;
         }
@@ -240,6 +272,11 @@
 
   async function iniciarRodada() {
     Mesa.novaRodada(P);
+    anunciar({ tipo: 'rodada' });
+    await rodadaNaTela();
+  }
+  // A rodada nova na tela: as cartas saindo do monte, a vira e a roleta.
+  async function rodadaNaTela() {
     slots = []; selecionada = null; novaId = null; sugerida = null; reclamou = false;
     for (const k in baloes) delete baloes[k];
     salvar();
@@ -280,6 +317,7 @@
       if (!Rd.lixo.length) return;
       if (!Mesa.podeLixo(P, EU)) { Som.erro(); avisar('Você está <b>queimado</b>: até o fim da rodada só pode comprar do monte.'); return; }
     }
+    if (modoSala === 'conv') { enviar({ t: 'compra', origem }); return; }
     ocupado = true; sugerida = null;
     try {
       if (origem === 'monte' && Rd.pendente && !recompra) {
@@ -288,6 +326,7 @@
       }
       const de = (origem === 'lixo' ? $('#lixo') : $('#monte')).getBoundingClientRect();
       const c = Mesa.comprar(P, EU, origem);
+      anunciar({ tipo: 'compra', j: EU, origem });
       if (c === null) { salvar(); terminarVez(); return; }
       const s = { id: proxId++, c };
       slots.push(s);
@@ -314,6 +353,7 @@
       avisar(`O ${nome(s.c)} veio do lixo e não pode voltar para ele. Descarte outra carta.`);
       return;
     }
+    if (modoSala === 'conv') { enviar({ t: 'descarta', c: s.c }); return; }
     ocupado = true; sugerida = null;
     try {
       if (Rd.deLixo && Rd.pendente && Rd.pendente.pegou === EU) {
@@ -323,6 +363,7 @@
       const elm = elDaMao(id);
       const de = elm.getBoundingClientRect();
       const r = Mesa.descartar(P, EU, s.c);
+      anunciar({ tipo: 'descarte', j: EU, c: s.c });
       slots = slots.filter(x => x.id !== id);
       selecionada = null; novaId = null; reclamou = false;
       if (autoArrumar()) arrumar(P.ui?.modo || modoArrumar, true);
@@ -340,8 +381,10 @@
 
   async function humanoPassa() {
     if (!minhaVez() || R().fase !== 'recomprar') return;
+    if (modoSala === 'conv') { enviar({ t: 'passa' }); return; }
     Mesa.naoRecomprar(P, EU);
     salvar();
+    anunciar({ tipo: 'passa', j: EU });
     terminarVez();
   }
 
@@ -349,6 +392,8 @@
     if (!P || !P.rodada || ocupado) return;
     if (podeReclamar()) {
       reclamou = true;
+      // na sala, o pedido vai para a mesa, que confere quando chegar a hora da batida atravessada
+      if (modoSala === 'conv') Salao.mandar({ t: 'reclama', n: evN });
       render();
       return;
     }
@@ -357,20 +402,29 @@
     if (!res) {
       if (P.dicas) { Som.erro(); avisar('Ainda não dá para bater.'); return; }
       if (R().queimados.includes(EU)) { Som.erro(); avisar('A mão ainda não fecha. Você já está <b>queimado</b>: só compra do monte.'); return; }
+      if (modoSala === 'conv') { enviar({ t: 'bate' }); return; }
       Mesa.queimar(P, EU);
       salvar();
+      anunciar({ tipo: 'queimou', j: EU });
       Som.erro();
       avisar('<b>Bateu errado!</b> A mão não fechava. Você está <b>queimado</b>: até o fim da rodada, só compra do monte.');
       render();
       return;
     }
+    if (modoSala === 'conv') { enviar({ t: 'bate' }); return; }
     ocupado = true;
     try {
-      Mesa.bater(P, EU, res);
-      salvar();
-      await animarBatida(EU);
+      await baterNaMesa(EU, res);
       terminarVez();
     } finally { ocupado = false; }
+  }
+
+  // A batida: na mesa, conta e avisa a sala antes de animar.
+  async function baterNaMesa(i, res, atravessado = false) {
+    Mesa.bater(P, i, res, atravessado);
+    salvar();
+    anunciar({ tipo: 'bateu', j: i });
+    await animarBatida(i);
   }
 
   // Sem dicas: dá para pedir a batida atravessada enquanto o outro ainda decide.
@@ -391,7 +445,7 @@
     if (Rd.fase === 'comprar') {
       balao(i, 'pensando');
       render();
-      await pausa(tempoPensar() + (podeReclamar() ? 900 * vel() : 0));
+      await pausa(tempoPensar() + (podeReclamar() ? 900 * vel() : 0) + (salaReclama() ? 1500 : 0));
       if (await botCompra(i)) return;
     }
     if (Rd.fase === 'descartar') {
@@ -408,7 +462,7 @@
 
   // Compra (do lixo ou do monte). Devolve true se a rodada acabou.
   async function botCompra(i, recompra = false) {
-    const bot = bots[i], Rd = R();
+    const bot = cerebro(i), Rd = R();
     const v = Mesa.visao(P, i);
     let deLixo = false;
     if (!recompra && Mesa.podeLixo(P, i)) {
@@ -422,6 +476,7 @@
     const de = (deLixo ? $('#lixo') : $('#monte')).getBoundingClientRect();
     const c = Mesa.comprar(P, i, deLixo ? 'lixo' : 'monte');
     salvar();
+    anunciar({ tipo: 'compra', j: i, origem: deLixo ? 'lixo' : 'monte' });
     if (c === null) return true;
     balao(i, deLixo ? `Pegou ${nome(c)}` : '');
     await animarParaLugar(i, de, deLixo ? c : null);
@@ -431,7 +486,7 @@
 
   // Com 10 cartas: bate, espera a de 10 (ganância) ou descarta. Devolve true se a rodada acabou.
   async function botDescarta(i) {
-    const bot = bots[i], Rd = R();
+    const bot = cerebro(i), Rd = R();
     render();
     await pausa(tempoPensar() * 0.75);
     let x = null;
@@ -442,9 +497,7 @@
         esperar = bot.ganancia(Mesa.visao(P, i), Rd.maos[i], res, Rd.deLixo ? Rd.comprada : null);
       }
       if (esperar === null && bot.bate()) {
-        Mesa.bater(P, i, res);
-        salvar();
-        await animarBatida(i);
+        await baterNaMesa(i, res);
         return true;
       }
       if (esperar !== null) { x = esperar; Rd.esperas[i]++; }
@@ -456,6 +509,7 @@
     Mesa.descartar(P, i, x);
     reclamou = false;
     salvar();
+    anunciar({ tipo: 'descarte', j: i, c: x });
     await animarDoLugarAoLixo(i, x);
     return false;
   }
@@ -471,32 +525,31 @@
         if (!P.jogadores[EU].vivo || Rd.queimados.includes(EU)) continue;
         if (P.dicas) {
           if (res && await perguntarAtravessar(pend, res)) {
-            Mesa.bater(P, EU, res, true);
-            salvar();
-            await animarBatida(EU);
+            await baterNaMesa(EU, res, true);
             return true;
           }
         } else if (reclamou) {
           reclamou = false;
           if (res) {
-            Mesa.bater(P, EU, res, true);
-            salvar();
-            await animarBatida(EU);
+            await baterNaMesa(EU, res, true);
             return true;
           }
           Mesa.queimar(P, EU);
           salvar();
+          anunciar({ tipo: 'queimou', j: EU });
           Som.erro();
           avisar(`<b>Bateu errado!</b> O ${nome(pend.carta)} não fechava a sua mão. Você está <b>queimado</b> nesta rodada.`);
           render();
         }
         continue;
       }
+      if (P.jogadores[q].remoto) {
+        if (await atravessaDaSala(q, res)) return true;
+        continue;
+      }
       if (!res) continue;
       if (bots[q].atravessa(Mesa.visao(P, q), res)) {
-        Mesa.bater(P, q, res, true);
-        salvar();
-        await animarBatida(q);
+        await baterNaMesa(q, res, true);
         return true;
       }
       if (bots[q].motivo() === 'ganancia') {
@@ -535,10 +588,13 @@
   // ---------- Fim da rodada e da partida ----------
   async function fimDeRodada() {
     const reg = R().resultado;
-    registrarRodada(reg);
+    if (contar()) registrarRodada(reg);
+    anunciar({ tipo: 'fimRodada' });
     await aguardar(mostrarResultado(reg));
-    if (P.campeao !== null || !P.jogadores[EU].vivo) {
-      registrarPartida();
+    // na sala, quem sai assiste até o fim: a partida acaba quando sobra um
+    if (P.campeao !== null || (!modoSala && !P.jogadores[EU].vivo)) {
+      if (modoSala) { anunciar({ tipo: 'fimPartida' }); localStorage.removeItem(CHAVE_SALA); }
+      else registrarPartida();
       await aguardar(mostrarFim());
       return false;
     }
@@ -599,10 +655,7 @@
     const ry0 = virar ? 180 : 0, ry1 = paraBaixo ? 180 : 0;
     v.style.transform = pos(de, de.width / w, rot0, ry0);
     $('#voos').append(v);
-    const anim = v.animate([
-      { transform: pos(de, de.width / w, rot0, ry0) },
-      { transform: pos(para, 1, rot1, ry1) },
-    ], { duration: dur, delay: atraso, easing: 'cubic-bezier(.22,.7,.3,1)', fill: 'both' });
+    const anim = v.animate(Movimento.trajeto({ de, para, w, h, rot0, rot1, ry0, ry1 }), { duration: dur, delay: atraso, easing: 'cubic-bezier(.3,.62,.25,1)', fill: 'both' });
     return anim.finished.then(() => v, () => v);
   }
 
@@ -765,7 +818,7 @@
 
   function renderTopo() {
     const eu = P.jogadores[EU];
-    $('#topo-info').innerHTML = `<span class="rodada-txt">Rodada <b>${P.numero}</b> · ${Mesa.MODOS[P.modo].nome}</span>
+    $('#topo-info').innerHTML = `<span class="rodada-txt">Rodada <b>${P.numero}</b> · ${Mesa.MODOS[P.modo].nome}${modoSala && Salao.S && !movel ? ` · sala <b>${escapar(Salao.S.codigo)}</b>` : ''}</span>
       <span class="meio-chip" title="O meio"><span class="fichinha"></span>Meio <b>${P.meio}</b></span>
       ${movel ? `<span>Você <b>${eu.pontos}</b></span>` : ''}`;
   }
@@ -780,9 +833,10 @@
     if (P.dealer === i && Rd.numero) selos.push('<span class="selo dealer" title="Deu as cartas">Deu</span>');
     if (Rd.queimados.includes(i)) selos.push('<span class="selo queimado">Queimado</span>');
     if (!j.vivo) selos.push('<span class="selo fora">Fora</span>');
-    const nivel = j.humano ? '<span class="nivel-chip medio">Você</span>' : `<span class="nivel-chip ${j.nivel}">${Bots.PERFIS[j.nivel].nome}</span>`;
+    const nivel = i === EU ? '<span class="nivel-chip medio">Você</span>' : foraDaSala.has(i) ? '<span class="nivel-chip caiu">Caiu</span>' : j.humano ? '<span class="nivel-chip amigo">Amigo</span>' : `<span class="nivel-chip ${j.nivel}">${Bots.PERFIS[j.nivel].nome}</span>`;
+    if (foraDaSala.has(i)) el.classList.add('sem-sinal');
     el.innerHTML = `<div class="selos">${selos.join('')}</div>`;
-    if (!j.humano) {
+    if (i !== EU) {
       const fan = criarEl('div', 'leque-verso');
       const qtd = distribuindo ? distribuindo[i] : Rd.maos[i].length;
       for (let k = 0; k < qtd; k++) fan.append(Desenho.verso({ pequena: true }));
@@ -1248,7 +1302,7 @@
   function mostrarResultado(reg) {
     return new Promise(resolve => {
       if (reg.empate) {
-        const j = abrirJanela(`<h2>Ninguém bateu</h2><p class="sub">O monte acabou duas vezes e a rodada ficou sem vencedor. Ninguém ganha nem perde nada.</p><div class="rodape"><button class="botao botao-ouro">Próxima rodada</button></div>`, { estreita: true, fechar: false });
+        const j = abrirJanela(`<h2>Ninguém bateu</h2><p class="sub">O monte acabou duas vezes e a rodada ficou sem vencedor. Ninguém ganha nem perde nada.</p><div class="rodape"><button class="botao botao-ouro">${modoSala === 'conv' ? 'Ver a mesa' : 'Próxima rodada'}</button></div>`, { estreita: true, fechar: false });
         j.querySelector('.botao-ouro').onclick = () => { fecharJanela(); resolve(); };
         return;
       }
@@ -1308,14 +1362,20 @@
         linha.style.animationDelay = `${0.3 + k * 0.06}s`;
         const delta = ef.delta > 0 ? `<span class="delta mais">+${ef.delta}</span>` : ef.delta < 0 ? `<span class="delta menos">${ef.delta}</span>` : '<span class="delta"></span>';
         linha.innerHTML = `<span class="avatar p" style="--cor:${jg.cor}">${(jg.nome.trim()[0] || '?').toUpperCase()}</span>
-          <span class="nome">${escapar(jg.nome)}${jg.humano ? ' <small>(você)</small>' : ''}${ef.saiu ? ' <span class="saiu-selo">saiu</span>' : ''}</span>${delta}<span class="tot">${jg.pontos}</span>`;
+          <span class="nome">${escapar(jg.nome)}${i === EU ? ' <small>(você)</small>' : ''}${ef.saiu ? ' <span class="saiu-selo">saiu</span>' : ''}</span>${delta}<span class="tot">${jg.pontos}</span>`;
         lista.append(linha);
       });
       const fase = reg.meioDepois > 0 ? `Subida: sobram <b>${reg.meioDepois}</b> no meio.` : reg.meioAntes > 0 ? '<b>O meio acabou</b>: agora é a descida, e quem bate tira de cada um.' : 'Descida: quem bate tira de cada um. Quem zera, sai.';
       j.querySelector('.meio-linha').innerHTML = `<span class="fichinha"></span><span>${fase}</span>`;
       const b = j.querySelector('.rodape .botao-ouro');
-      const acabou = P.campeao !== null || !P.jogadores[EU].vivo;
+      const acabou = P.campeao !== null || (!modoSala && !P.jogadores[EU].vivo);
       b.textContent = acabou ? 'Ver o final' : 'Próxima rodada';
+      // quem entrou na sala só olha: quem criou a sala segue para a próxima rodada
+      if (modoSala === 'conv') {
+        b.textContent = 'Ver a mesa';
+        b.className = 'botao botao-fantasma';
+        b.insertAdjacentHTML('beforebegin', `<span class="espera-dono">Esperando ${escapar(Salao.S?.lobby?.dono || 'quem criou a sala')} seguir.</span>`);
+      }
       b.onclick = () => { fecharJanela(); resolve(); };
       setTimeout(() => b.focus(), 300);
       if (reg.efeitos[EU].delta > 0) for (let k = 0; k < Math.min(reg.efeitos[EU].delta, P.modo === 'classica' ? 3 : 4); k++) Som.ficha(0.5 + k * 0.09);
@@ -1330,7 +1390,9 @@
       const html = `<h2 class="titulo-batida">${venci ? 'Você <span class="ouro">venceu</span> a partida!' : P.jogadores[EU].vivo ? `${escapar(camp.nome)} venceu` : `Você saiu. ${escapar(camp.nome)} venceu`}</h2>
         <p class="sub">${P.numero} rodada${P.numero > 1 ? 's' : ''} na ${Mesa.MODOS[P.modo].nome.toLowerCase()}. Você bateu ${minhas.length} vez${minhas.length === 1 ? '' : 'es'}${minhas.length ? `, ${minhas.filter(h => h.tam === 10).length} de 10` : ''}.</p>
         <h3>Placar final</h3><div class="placar-lista"></div>
-        <div class="rodape"><button class="botao botao-fantasma" data-a="inicio">Mudar a mesa</button><button class="botao botao-ouro" data-a="denovo">Jogar de novo</button></div>`;
+        ${modoSala === 'conv' ? `<p class="sub espera-dono">Esperando ${escapar(Salao.S?.lobby?.dono || 'quem criou a sala')} decidir: jogar de novo ou voltar para a sala.</p><div class="rodape"><button class="botao botao-fantasma" data-a="sair">Sair da sala</button></div>`
+          : modoSala ? '<div class="rodape"><button class="botao botao-fantasma" data-a="sala">Voltar para a sala</button><button class="botao botao-ouro" data-a="denovo">Jogar de novo</button></div>'
+          : '<div class="rodape"><button class="botao botao-fantasma" data-a="inicio">Mudar a mesa</button><button class="botao botao-ouro" data-a="denovo">Jogar de novo</button></div>'}`;
       const j = abrirJanela(html, { fechar: false });
       const lista = j.querySelector('.placar-lista');
       P.jogadores.map((_, i) => i).sort((a, b) => (b === P.campeao) - (a === P.campeao) || P.jogadores[b].pontos - P.jogadores[a].pontos).forEach((i, k) => {
@@ -1338,7 +1400,7 @@
         const linha = criarEl('div', 'placar-linha' + (i === P.campeao ? ' campeao' : !jg.vivo ? ' saiu' : ''));
         linha.style.animationDelay = `${0.2 + k * 0.08}s`;
         linha.innerHTML = `<span class="avatar p" style="--cor:${jg.cor}">${(jg.nome.trim()[0] || '?').toUpperCase()}</span>
-          <span class="nome">${escapar(jg.nome)}${jg.humano ? ' <small>(você)</small>' : ` <small>${Bots.PERFIS[jg.nivel].nome}</small>`}</span><span class="delta">${i === P.campeao ? '🏆' : ''}</span><span class="tot">${jg.pontos}</span>`;
+          <span class="nome">${escapar(jg.nome)}${i === EU ? ' <small>(você)</small>' : jg.humano ? ' <small>amigo</small>' : ` <small>${Bots.PERFIS[jg.nivel].nome}</small>`}</span><span class="delta">${i === P.campeao ? '🏆' : ''}</span><span class="tot">${jg.pontos}</span>`;
         lista.append(linha);
       });
       if (venci) { Som.vitoria(); confete(); }
@@ -1347,6 +1409,12 @@
         if (!b) return;
         fecharJanela();
         resolve();
+        if (modoSala === 'conv') { abandonar(); modoSala = null; Salao.sair(); return; }
+        if (modoSala) {
+          if (b.dataset.a === 'denovo') Salao.comecar();
+          else { abandonar(); modoSala = null; Salao.voltarSala(); }
+          return;
+        }
         if (b.dataset.a === 'denovo') novaPartida();
         else { abandonar(); mostrar('inicio'); }
       };
@@ -1474,12 +1542,13 @@
     const j = abrirJanela(`<h2>Menu</h2>
       <div class="menu-lista">
         <label class="chave"><input type="checkbox" data-k="som" ${PREF.som ? 'checked' : ''}><span class="chave-corpo"><b>Som</b><small>Cartas, fichas e avisos.</small></span></label>
-        ${naMesa ? `<label class="chave"><input type="checkbox" data-k="dicas" ${P.dicas ? 'checked' : ''}><span class="chave-corpo"><b>Dicas</b><small>Avisa quando dá para bater, pergunta na batida atravessada e sugere a jogada.</small></span></label>` : ''}
+        ${naMesa && !modoSala ? `<label class="chave"><input type="checkbox" data-k="dicas" ${P.dicas ? 'checked' : ''}><span class="chave-corpo"><b>Dicas</b><small>Avisa quando dá para bater, pergunta na batida atravessada e sugere a jogada.</small></span></label>` : ''}
         <label class="chave"><input type="checkbox" data-k="rapido" ${PREF.rapido ? 'checked' : ''}><span class="chave-corpo"><b>Bots mais rápidos</b><small>Menos tempo pensando e animações mais curtas.</small></span></label>
         <button class="botao botao-fantasma" data-a="regras">Regras</button>
         <button class="botao botao-fantasma" data-a="premios">Prêmios</button>
         <button class="botao botao-fantasma" data-a="numeros">Seus números</button>
-        ${naMesa ? '<button class="botao botao-fantasma" data-a="inicio">Ir para o início (a partida fica salva)</button><button class="botao botao-perigo" data-a="abandonar">Abandonar a partida</button>' : ''}
+        ${naMesa && !modoSala ? '<button class="botao botao-fantasma" data-a="inicio">Ir para o início (a partida fica salva)</button><button class="botao botao-perigo" data-a="abandonar">Abandonar a partida</button>' : ''}
+        ${!$('#mesa').hidden && modoSala ? (modoSala === 'mesa' ? '<button class="botao botao-fantasma" data-a="voltar-sala">Voltar para a sala (a partida acaba)</button><button class="botao botao-perigo" data-a="sair-sala">Fechar a sala</button>' : '<button class="botao botao-perigo" data-a="sair-sala">Sair da sala</button>') : ''}
       </div>`, { estreita: true });
     j.onchange = e => {
       const k = e.target.dataset.k;
@@ -1494,6 +1563,8 @@
       if (a === 'premios') janelaPremios();
       if (a === 'numeros') janelaNumeros();
       if (a === 'inicio') { fecharJanela(); salvar(); abandonar(); mostrar('inicio'); }
+      if (a === 'voltar-sala') { if (!confirm('Voltar para a sala? A partida acaba para todos.')) return; fecharJanela(); abandonar(); modoSala = null; localStorage.removeItem(CHAVE_SALA); Salao.voltarSala(); }
+      if (a === 'sair-sala') { if (!confirm(modoSala === 'mesa' ? 'Fechar a sala? A partida acaba e todos saem.' : 'Sair da sala? Um bot joga no seu lugar.')) return; fecharJanela(); abandonar(); modoSala = null; localStorage.removeItem(CHAVE_SALA); Salao.sair(); }
       if (a === 'abandonar') {
         if (!confirm('Abandonar a partida? Ela conta como derrota.')) return;
         fecharJanela();
@@ -1508,6 +1579,468 @@
       }
     };
   }
+
+  // ---------- Sala com amigos: na mesa de quem criou ----------
+  // A mesa é o juiz: embaralha, confere cada lance e manda para cada pessoa a mesa pronta, virada para o
+  // lugar dela (ela sempre se vê embaixo) e só com as cartas dela. O monte nunca sai daqui.
+  const ESPERA_FORA = 15000;    // quanto a mesa espera quem caiu antes de um bot jogar no lugar
+  const foraDaSala = new Set(); // quem caiu da conexão ou saiu da sala (contado do lugar de quem vê)
+  const caiuEm = new Map();     // desde quando cada um está fora (para não esperar de novo a cada vez)
+  const kDe = i => (P ? P.jogadores.findIndex(j => j.remoto && j.assento === i) : -1);
+  const assentoDe = k => P?.jogadores[k]?.assento;
+
+  // A partida vista do jogador `s`: tudo girado para ele ficar no 0, as mãos dos outros e o monte escondidos.
+  function vista(s) {
+    const n = P.jogadores.length, g = k => (k - s + n) % n, gi = k => (typeof k === 'number' && k >= 0 ? g(k) : k);
+    const rot = a => a.map((_, k) => a[(k + s) % n]);
+    const reg = r => (r ? { ...r, vencedor: gi(r.vencedor), ...(r.antes ? { antes: rot(r.antes) } : {}), ...(r.efeitos ? { efeitos: rot(r.efeitos) } : {}) } : r);
+    const { ui, rodada, historico, ...resto } = P;
+    const V = JSON.parse(JSON.stringify(resto));
+    V.jogadores = rot(V.jogadores).map(({ remoto, assento, ...j }) => j);
+    V.dealer = gi(V.dealer); V.campeao = gi(V.campeao);
+    V.historico = JSON.parse(JSON.stringify(historico)).map(reg);
+    V.rodada = null;
+    if (rodada) {
+      const R0 = rodada;
+      const Rv = JSON.parse(JSON.stringify({ ...R0, monte: [], maos: [] }));
+      Rv.monte = R0.monte.map(() => -1);
+      Rv.maos = rot(R0.maos.map((m, k) => (k === s ? m.slice() : m.map(() => -1))));
+      for (const f of ['vezes', 'esperas', 'deixou', 'pegouLixo', 'descartou', 'recusou']) if (Rv[f]) Rv[f] = rot(Rv[f]);
+      Rv.entrega = R0.entrega.map(g);
+      Rv.vez = gi(R0.vez); Rv.comecou = gi(R0.comecou);
+      Rv.queimados = R0.queimados.map(g);
+      if (R0.pendente) { Rv.pendente.de = gi(R0.pendente.de); if (R0.pendente.pegou != null) Rv.pendente.pegou = g(R0.pendente.pegou); }
+      // a carta que o da vez comprou do monte só ele vê
+      if (!R0.deLixo && R0.vez !== s && R0.comprada !== null) Rv.comprada = -1;
+      Rv.resultado = reg(Rv.resultado);
+      V.rodada = Rv;
+    }
+    return V;
+  }
+  // Um recado da partida para cada pessoa da sala, numerado, com a mesa do jeito que ela vê.
+  function anunciar(ev) {
+    if (modoSala !== 'mesa' || !P) return;
+    evN++;
+    caixa.clear();
+    const lista = [], n = P.jogadores.length;
+    P.jogadores.forEach((j, s) => {
+      if (!j.remoto) return;
+      lista.push({ i: j.assento, msg: { t: 'ev', n: evN, ev: { ...ev, j: typeof ev.j === 'number' ? (ev.j - s + n) % n : ev.j }, P: vista(s) } });
+    });
+    if (lista.length) Salao.lote(lista);
+  }
+  // A mesa inteira para uma pessoa (quando ela chega, volta da conexão ou se perdeu).
+  function mandarEstado(k) {
+    const j = modoSala === 'mesa' && P && P.jogadores[k];
+    if (!j || !j.remoto) return;
+    Salao.mandarLugar(j.assento, { t: 'ev', n: evN, ev: { tipo: 'estado' }, P: vista(k) });
+  }
+
+  // Esperando o recado de quem está na sala. Se a pessoa caiu e não volta em 15 segundos (ou saiu da sala),
+  // um bot joga no lugar dela. Um recado que chega antes da hora fica na caixa até a mesa pedir.
+  // `limite`: depois desse tempo segue sem resposta (na pergunta da batida atravessada).
+  const esperas = [], caixa = new Map();
+  function esperarDe(lista, tipos, { limite = 0 } = {}) {
+    for (const k of lista) { const x = caixa.get(k); if (x && tipos.includes(x.t)) { caixa.delete(k); return Promise.resolve({ k, x }); } }
+    return new Promise(resolve => {
+      const desde = Date.now();
+      const w = { lista, tipos, resolve: v => { clearInterval(w.relogio); const q = esperas.indexOf(w); if (q >= 0) esperas.splice(q, 1); resolve(v); } };
+      w.relogio = setInterval(() => {
+        if (limite && Date.now() - desde > limite) { w.resolve({ tempo: true }); return; }
+        const lug = Salao.S?.lugares || [];
+        if (lista.every(k => lug[assentoDe(k)]?.saiu)) { w.resolve({ bot: true }); return; }
+        if (lista.some(k => Salao.estaOnline(assentoDe(k)))) return;
+        const fora = Math.min(...lista.map(k => caiuEm.get(k) ?? desde));
+        if (Date.now() - fora > ESPERA_FORA) w.resolve({ bot: true });
+      }, 400);
+      esperas.push(w);
+    });
+  }
+  function cancelarEsperas() { for (const w of esperas.slice()) w.resolve(null); }
+  function fecharPergunta() { $('#pergunta').hidden = true; if (perguntaResolver) { const r = perguntaResolver; perguntaResolver = null; r(null); } }
+
+  // A vez de quem está na sala: espera o lance, confere e joga como se fosse aqui.
+  async function vezRemota(i) {
+    const Rd = R();
+    if (Rd.fase !== 'descartar') balao(i, 'pensando');
+    render();
+    const w = await aguardar(esperarDe([i], ['compra', 'descarta', 'bate', 'passa']));
+    if (!w) return;
+    if (w.bot) { await vezBot(i); return; }
+    const x = w.x;
+    balao(i, '');
+    ocupado = true;
+    try {
+      if (x.t === 'compra' && (Rd.fase === 'comprar' || Rd.fase === 'recomprar')) {
+        const origem = x.origem === 'lixo' ? 'lixo' : 'monte';
+        if (origem === 'lixo' && (Rd.fase !== 'comprar' || !Mesa.podeLixo(P, i))) { mandarEstado(i); return; }
+        // foi no monte: agora os outros podem bater atravessado com a carta do lixo
+        if (origem === 'monte' && Rd.pendente && Rd.fase === 'comprar' && await rodadaAtravessada(i)) return;
+        const de = (origem === 'lixo' ? $('#lixo') : $('#monte')).getBoundingClientRect();
+        const c = Mesa.comprar(P, i, origem);
+        salvar();
+        anunciar({ tipo: 'compra', j: i, origem });
+        if (c === null) return;
+        balao(i, origem === 'lixo' ? `Pegou ${nome(c)}` : '');
+        await animarParaLugar(i, de, origem === 'lixo' ? c : null);
+        return;
+      }
+      if (x.t === 'descarta' && Rd.fase === 'descartar') {
+        const c = +x.c;
+        if (!Rd.maos[i].includes(c) || (Rd.deLixo && c === Rd.comprada)) { mandarEstado(i); return; }
+        // pegou a carta do lixo e não bateu: os outros podem bater atravessado com ela
+        if (Rd.deLixo && Rd.pendente && Rd.pendente.pegou === i && await rodadaAtravessada(i)) return;
+        const r = Mesa.descartar(P, i, c);
+        salvar();
+        anunciar({ tipo: 'descarte', j: i, c });
+        await animarDoLugarAoLixo(i, c);
+        if (r === 'recomprar') await rodadaAtravessada(null);
+        return;
+      }
+      if (x.t === 'passa' && Rd.fase === 'recomprar') { Mesa.naoRecomprar(P, i); salvar(); anunciar({ tipo: 'passa', j: i }); return; }
+      if (x.t === 'bate' && Rd.fase === 'descartar') {
+        const res = Mesa.batidaDaVez(P, i);
+        if (res) { await baterNaMesa(i, res); return; }
+        if (P.dicas || Rd.queimados.includes(i)) { mandarEstado(i); return; }
+        Mesa.queimar(P, i);
+        salvar();
+        anunciar({ tipo: 'queimou', j: i });
+        avisar(`<b>${escapar(quem(i))}</b> bateu errado e está <b>queimado</b> nesta rodada.`);
+        return;
+      }
+      mandarEstado(i);
+    } finally { ocupado = false; render(); }
+  }
+
+  // A batida atravessada de quem está na sala. Com dicas, a mesa pergunta (e espera até 20 s); sem dicas,
+  // vale o pedido que a pessoa fez tocando em "Bater atravessado".
+  async function atravessaDaSala(q, res) {
+    const Rd = R();
+    if (!P.jogadores[q].vivo || Rd.queimados.includes(q)) return false;
+    if (P.dicas) {
+      if (!res) return false;
+      anunciar({ tipo: 'atravessar', j: q });
+      balao(q, 'pensando');
+      const w = await aguardar(esperarDe([q], ['atravessa'], { limite: 20000 }));
+      balao(q, '');
+      const sim = !!w && (w.bot ? cerebro(q).atravessa(Mesa.visao(P, q), res) : !!w.x?.sim);
+      if (sim) { await baterNaMesa(q, res, true); return true; }
+      return false;
+    }
+    const x = caixa.get(q);
+    if (!x || x.t !== 'reclama') return false;
+    caixa.delete(q);
+    if (res) { await baterNaMesa(q, res, true); return true; }
+    Mesa.queimar(P, q);
+    salvar();
+    anunciar({ tipo: 'queimou', j: q });
+    avisar(`<b>${escapar(quem(q))}</b> bateu errado e está <b>queimado</b> nesta rodada.`);
+    render();
+    return false;
+  }
+  // Sem dicas: alguém da sala ainda pode pedir a batida atravessada (os bots esperam um pouco mais).
+  function salaReclama() {
+    if (modoSala !== 'mesa' || !P || P.dicas) return false;
+    const Rd = R(), p = Rd.pendente;
+    return !!p && P.jogadores.some((j, q) => j.remoto && j.vivo && q !== p.de && q !== p.pegou && q !== Rd.vez && !Rd.queimados.includes(q));
+  }
+
+  function recadoDaSala(i, x) {
+    const k = kDe(i);
+    if (modoSala !== 'mesa' || !P || k < 0) return;
+    if (x.t === 'sync') { mandarEstado(k); return; }
+    if (x.n !== evN) return; // jogou em cima de uma mesa velha: o próximo recado acerta o aparelho dela
+    const w = esperas.find(w => w.lista.includes(k) && w.tipos.includes(x.t));
+    if (w) w.resolve({ k, x }); else caixa.set(k, x);
+  }
+  function presencaNaMesa(i, on) {
+    const k = kDe(i);
+    if (modoSala !== 'mesa' || !P || k < 0) return;
+    const estava = !foraDaSala.has(k);
+    if (on) { foraDaSala.delete(k); caiuEm.delete(k); } else { foraDaSala.add(k); if (!caiuEm.has(k)) caiuEm.set(k, Date.now()); }
+    if (estava === on) return;
+    const nm = escapar(P.jogadores[k].nome);
+    avisar(on ? `<b>${nm}</b> voltou.` : `<b>${nm}</b> caiu da conexão. Se não voltar logo, um bot joga no lugar.`, on ? 2200 : 4500);
+    if (P.rodada) renderLugares();
+  }
+  function saiuDaSala(i) {
+    const k = kDe(i);
+    if (modoSala !== 'mesa' || !P || k < 0) return;
+    foraDaSala.add(k);
+    avisar(`<b>${escapar(P.jogadores[k].nome)}</b> saiu da sala. Um bot joga no lugar.`);
+    if (P.rodada) renderLugares();
+  }
+
+  function preparar() {
+    bots = P.jogadores.map(j => (j.humano ? null : Bots.criar(j.nivel)));
+    reserva = P.jogadores.map(j => (j.remoto ? Bots.criar('medio') : null));
+  }
+  function comecarSala(S) {
+    abandonar();
+    modoSala = 'mesa';
+    limparMesa();
+    foraDaSala.clear(); caiuEm.clear();
+    const c = S.conf, jogadores = [];
+    S.lugares.forEach((l, i) => {
+      if (l.tipo === 'vazio' || l.tipo === 'aberto') return;
+      const j = l.tipo === 'eu' ? { nome: S.nome, humano: true, cor: COR_EU }
+        : l.tipo === 'pessoa' ? { nome: l.nome, humano: true, cor: CORES_AMIGOS[i % CORES_AMIGOS.length], remoto: l.id }
+        : { nome: l.nome, cor: l.cor, nivel: l.nivel };
+      j.assento = i;
+      jogadores.push(j);
+    });
+    P = Mesa.criar({ modo: c.modo, jogadores, dicas: c.dicas !== false });
+    P.jogadores.forEach((j, k) => { j.assento = jogadores[k].assento; if (jogadores[k].remoto) j.remoto = jogadores[k].remoto; });
+    P.jogadores.forEach((j, k) => { if (j.remoto && !Salao.estaOnline(j.assento)) { foraDaSala.add(k); caiuEm.set(k, Date.now()); } });
+    P.sala = S.codigo;
+    preparar();
+    evN = 0;
+    salvar();
+    mostrar('mesa');
+    medir();
+    anunciar({ tipo: 'estado' });
+    jogar();
+  }
+  // A página de quem criou a sala recarregou no meio da partida: segue de onde parou.
+  function retomarSala(S) {
+    const salva = ler(CHAVE_SALA, null);
+    if (!salva || salva.sala !== S.codigo || salva.campeao !== null || salva.versao !== 1) return false;
+    abandonar();
+    modoSala = 'mesa';
+    limparMesa();
+    foraDaSala.clear(); caiuEm.clear();
+    P = salva;
+    preparar();
+    evN = 0;
+    if (P.rodada) slots = (P.ui?.ordem || []).map(c => ({ id: proxId++, c }));
+    mostrar('mesa');
+    medir();
+    if (P.rodada) { sincronizar(); render(); }
+    P.jogadores.forEach((j, k) => { if (j.remoto) mandarEstado(k); });
+    jogar();
+    return true;
+  }
+
+  // ---------- Sala com amigos: no aparelho de quem entrou ----------
+  // Os recados da mesa chegam numerados, cada um com a mesa pronta, e aqui só se anima a diferença (a carta
+  // saindo do monte, indo para o lixo, a batida). Daqui só sai o meu lance: a mesa confere e devolve para todos.
+  let acordar = null, buraco = 0, proximo = 1;
+  const chegados = new Map();
+  function acorda() { const a = acordar; acordar = null; if (a) a(); }
+  // O meu lance vai para a mesa; a vez fica parada até ela responder.
+  function enviar(x) {
+    enviado = true;
+    Salao.mandar({ ...x, n: evN });
+    selecionada = null; sugerida = null;
+    const r = vezResolver;
+    vezResolver = null;
+    render();
+    if (r) r();
+  }
+
+  function entrarConvidado(lobby) {
+    abandonar();
+    fecharJanela();
+    modoSala = 'conv';
+    limparMesa();
+    foraDaSala.clear();
+    fila = []; chegados.clear(); proximo = 1; evN = 0; enviado = false;
+    bots = []; reserva = [];
+    mostrar('mesa');
+    medir();
+    $('#topo-info').innerHTML = `<span>Sala <b>${escapar(Salao.S?.codigo || '')}</b></span>`;
+    $('#aviso').innerHTML = '<span>Entrando na partida…</span>';
+    if (lobby) genteDaSala(lobby);
+    lacoConvidado();
+  }
+  function chegouDaSala(m) {
+    if (modoSala !== 'conv' || m.t !== 'ev' || !m.ev) return;
+    if (m.ev.tipo === 'estado') { chegados.clear(); fila = [m]; proximo = m.n + 1; }
+    else if (m.n >= proximo) {
+      chegados.set(m.n, m);
+      while (chegados.has(proximo)) { fila.push(chegados.get(proximo)); chegados.delete(proximo); proximo++; }
+      // faltou um recado no meio: se não chegar logo, pede a mesa inteira
+      clearTimeout(buraco);
+      if (chegados.size) buraco = setTimeout(() => { if (chegados.size) Salao.mandar({ t: 'sync' }); }, 2500);
+    }
+    acorda();
+  }
+  // Quem está conectado. Os lugares da sala contam os vazios; a mesa, não (e gira para eu ficar no 0).
+  function genteDaSala(lobby) {
+    if (modoSala !== 'conv' || !lobby?.lugares) return;
+    const L = lobby.lugares, ocup = L.map((l, i) => i).filter(i => L[i].tipo !== 'vazio' && L[i].tipo !== 'aberto');
+    const n = ocup.length, eu = Math.max(0, ocup.indexOf(lobby.eu));
+    foraDaSala.clear();
+    ocup.forEach((i, k) => { if (L[i].online === false) foraDaSala.add((k - eu + n) % n); });
+    if (P && P.rodada) renderLugares();
+  }
+  function conexaoDaSala(ok) {
+    if (modoSala !== 'conv') return;
+    if (!ok) avisar('A conexão caiu. Tentando voltar…', 600000);
+    else { avisar('Conectado de novo.', 1500); acorda(); }
+  }
+
+  async function lacoConvidado() {
+    if (laco === geracao) return;
+    const minha = (laco = geracao);
+    try {
+      while (modoSala === 'conv') {
+        if (fila.length) await processar(fila.shift());
+        else await esperarConvidado();
+      }
+    } catch (e) {
+      if (e !== CANCELADO) { console.error(e); Salao.mandar({ t: 'sync' }); }
+    } finally {
+      if (laco === minha) {
+        laco = -1;
+        if (modoSala === 'conv' && geracao === minha) setTimeout(lacoConvidado, 300);
+      }
+    }
+  }
+
+  // A mesa que chegou passa a valer; o jeito de arrumar a mão é daqui.
+  function trocar(novo) {
+    novo.ui = P?.ui || { modo: novo.dicas ? 'jogos' : 'naipe' };
+    P = novo;
+  }
+  async function processar(msg) {
+    const ev = msg.ev;
+    for (const k in baloes) if (baloes[k] === 'pensando') delete baloes[k];
+    if (ev.tipo === 'estado') {
+      fecharJanela(); fecharPergunta();
+      $('#voos').innerHTML = '';
+      trocar(msg.P); evN = msg.n; enviado = false; reclamou = false;
+      distribuindo = null; ocupado = false; selecionada = null; novaId = null; sugerida = null;
+      if (!P.rodada) { limparMesa(); $('#aviso').innerHTML = '<span>As cartas já vão sair…</span>'; }
+      else { sincronizar(); if (autoArrumar()) arrumar(P.ui.modo, true); render(); }
+      if (P.campeao !== null) mostrarFim();
+      return;
+    }
+    if (!P || !msg.P) { Salao.mandar({ t: 'sync' }); return; }
+    evN = msg.n; enviado = false;
+    if (ev.tipo === 'rodada') {
+      fecharJanela();
+      trocar(msg.P);
+      reclamou = false;
+      await rodadaNaTela();
+      return;
+    }
+    if (!P.rodada) { Salao.mandar({ t: 'sync' }); return; }
+    if (ev.tipo === 'compra') {
+      const de = (ev.origem === 'lixo' ? $('#lixo') : $('#monte')).getBoundingClientRect();
+      trocar(msg.P);
+      const Rd = R(), c = Rd.comprada;
+      reclamou = false;
+      if (Rd.fase === 'fim') { render(); return; } // o monte acabou: rodada sem vencedor
+      if (ev.j === EU) {
+        const s = { id: proxId++, c };
+        slots.push(s);
+        novaId = s.id;
+        if (autoArrumar()) arrumar(P.ui.modo, true);
+        Som.desliza();
+        render({ esconder: s.id });
+        const alvo = elDaMao(s.id);
+        const v = await aguardar(voar({ de, para: alvo.getBoundingClientRect(), carta: c, virar: ev.origem === 'monte', dur: 420 * vel(), rot1: rotDe(alvo) }));
+        alvo.style.visibility = '';
+        v.remove();
+        Som.pousa(0, 0.6);
+        render();
+      } else {
+        balao(ev.j, ev.origem === 'lixo' ? `Pegou ${nome(c)}` : '');
+        await animarParaLugar(ev.j, de, ev.origem === 'lixo' ? c : null);
+      }
+    } else if (ev.tipo === 'descarte') {
+      if (ev.j === EU) {
+        const s = slots.find(x => x.c === ev.c), elm = s && elDaMao(s.id);
+        const de = (elm || $('#mao')).getBoundingClientRect(), giro = elm ? rotDe(elm) : 0;
+        trocar(msg.P);
+        slots = slots.filter(x => x !== s);
+        selecionada = null; novaId = null; reclamou = false;
+        if (autoArrumar()) arrumar(P.ui.modo, true);
+        Som.desliza();
+        await animarAoLixo(de, ev.c, false, giro);
+        if (R().fase === 'recomprar' && R().vez === EU) avisar('Primeira jogada: a carta não serviu? Dá para <b>comprar outra</b> do monte.');
+      } else {
+        trocar(msg.P);
+        reclamou = false;
+        await animarDoLugarAoLixo(ev.j, ev.c);
+      }
+    } else if (ev.tipo === 'passa' || ev.tipo === 'queimou') {
+      trocar(msg.P);
+      if (ev.tipo === 'queimou') {
+        Som.erro();
+        avisar(ev.j === EU ? '<b>Bateu errado!</b> A mão não fechava. Você está <b>queimado</b>: até o fim da rodada, só compra do monte.' : `<b>${escapar(quem(ev.j))}</b> bateu errado e está <b>queimado</b> nesta rodada.`);
+      }
+      render();
+    } else if (ev.tipo === 'bateu') {
+      trocar(msg.P);
+      reclamou = false;
+      await animarBatida(ev.j);
+    } else if (ev.tipo === 'fimRodada') {
+      trocar(msg.P);
+      render();
+      mostrarResultado(R().resultado);
+    } else if (ev.tipo === 'atravessar') {
+      trocar(msg.P);
+      render();
+      if (ev.j !== EU) { balao(ev.j, 'pensando'); return; }
+      const res = Mesa.batidaAtravessada(P, EU), pend = R().pendente;
+      if (!res || !pend) { Salao.mandar({ t: 'atravessa', sim: false, n: evN }); return; }
+      acordar = fecharPergunta;
+      const sim = await perguntarAtravessar(pend, res);
+      acordar = null;
+      if (sim === null || sim === undefined) return;
+      Salao.mandar({ t: 'atravessa', sim, n: evN });
+    } else if (ev.tipo === 'fimPartida') {
+      trocar(msg.P);
+      fecharJanela();
+      render();
+      mostrarFim();
+    }
+  }
+
+  // Nada na fila: se é a minha vez, espero eu decidir (ou chegar um recado da mesa).
+  async function esperarConvidado() {
+    const Rd = P && P.rodada;
+    const dorme = () => {
+      // mandei e a mesa não respondeu: pede a mesa inteira
+      const t = enviado ? setTimeout(() => Salao.mandar({ t: 'sync' }), 9000) : 0;
+      return aguardar(new Promise(r => { acordar = r; })).finally(() => clearTimeout(t));
+    };
+    if (!Rd || enviado || Rd.fase === 'fim' || P.campeao !== null || Salao.caiu()) return dorme();
+    if (Rd.vez === EU) {
+      if (Rd.fase === 'comprar') Som.vez();
+      const pr = new Promise(r => { vezResolver = r; acordar = () => { const v = vezResolver; vezResolver = null; if (v) v(); }; });
+      render();
+      await aguardar(pr);
+      vezResolver = null;
+      render();
+      return;
+    }
+    if (!baloes[Rd.vez]) balao(Rd.vez, 'pensando');
+    render();
+    return dorme();
+  }
+
+  Salao.configurar({
+    jogo: 'caxeta', titulo: 'Caxeta', entrada: '/caxeta/index.html', min: 2, podeVazio: true,
+    nome: () => PREF.nome,
+    nomesBots: ROSTOS.map(r => r.nome),
+    confPadrao: () => ({ modo: PREF.modo, dicas: PREF.dicas !== false }),
+    opcoes: () => [
+      { k: 'modo', rotulo: 'Jogo', valores: Object.entries(Mesa.MODOS).map(([k, m]) => [k, m.nome, k === 'classica' ? '7 tentos no meio' : 'prêmios e a roleta']) },
+      { k: 'dicas', rotulo: 'Dicas', valores: [[true, 'Com dicas', 'avisa quando dá para bater'], [false, 'Sem dicas', 'bateu errado, queimou']] },
+    ],
+    ajustarConf: c => { if (!Mesa.MODOS[c.modo]) c.modo = 'classica'; c.dicas = c.dicas !== false; },
+    lugares: () => [{ tipo: 'eu' }, { tipo: 'aberto' }, { tipo: 'bot' }, { tipo: 'bot' }, { tipo: 'vazio' }],
+    botPadrao: i => { const q = (i + 2) % ROSTOS.length, a = PREF.adversarios[q]; return { nome: a.nome.trim() || ROSTOS[q].nome, cor: a.cor, nivel: a.nivel }; },
+    resumo: c => `Caxeta ${Mesa.MODOS[c.modo].nome.toLowerCase()} · ${c.dicas ? 'com dicas' : 'sem dicas'}`,
+    som: () => Som.vez(),
+    aoComecar: comecarSala, aoRetomar: retomarSala, aoRecado: recadoDaSala, aoChegou: i => mandarEstado(kDe(i)), aoPresenca: presencaNaMesa, aoSaiu: saiuDaSala,
+    aoEntrarJogo: entrarConvidado, aoConvidado: chegouDaSala, aoGente: genteDaSala, aoConexao: conexaoDaSala,
+    aoSairJogo: () => { abandonar(); modoSala = null; fecharJanela(); },
+    aoFim: () => { abandonar(); modoSala = null; fecharJanela(); mostrar('inicio'); },
+  });
 
   // ---------- Ligações ----------
   function ligar() {
@@ -1544,5 +2077,5 @@
 
   medir();
   ligar();
-  mostrar('inicio');
+  if (!Salao.iniciar()) mostrar('inicio');
 })();

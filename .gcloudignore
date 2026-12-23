@@ -1,0 +1,15 @@
+# O que não sobe para o Google Cloud: o contêiner só precisa dos jogos e do servidor.
+.git
+.gitignore
+.gitattributes
+.gcloudignore
+.vscode/
+.claude/
+node_modules/
+Jogos.exe
+# do lancador/ sobem só os desenhos do ícone (a tela inicial usa)
+lancador/*.cs
+lancador/*.cmd
+Jogar.cmd
+vercel.json
+README.md

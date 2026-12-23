@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Ícone dos jogos: duas cartas abertas em leque sobre um fundo azul-noite com aro dourado. -->
+  <defs>
+    <radialGradient id="fundo" cx=".5" cy=".32" r=".8">
+      <stop offset="0" stop-color="#2f43a0"/>
+      <stop offset=".55" stop-color="#161f5c"/>
+      <stop offset="1" stop-color="#0a0e2c"/>
+    </radialGradient>
+    <linearGradient id="aro" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe7a3"/>
+      <stop offset=".5" stop-color="#e2ac3f"/>
+      <stop offset="1" stop-color="#9c6a1c"/>
+    </linearGradient>
+    <linearGradient id="frente" x1="0" y1="0" x2=".3" y2="1">
+      <stop offset="0" stop-color="#fffef9"/>
+      <stop offset="1" stop-color="#efe3c8"/>
+    </linearGradient>
+    <linearGradient id="vinho" x1="0" y1="0" x2=".4" y2="1">
+      <stop offset="0" stop-color="#b52c45"/>
+      <stop offset="1" stop-color="#5e1121"/>
+    </linearGradient>
+    <radialGradient id="brilho" cx=".5" cy="0" r=".9">
+      <stop offset="0" stop-color="#fff" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="losangos" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <path d="M0 0h14M0 0v14" stroke="#f2c14e" stroke-opacity=".28" stroke-width="1.6" fill="none"/>
+    </pattern>
+    <filter id="sombra" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="7" stdDeviation="7" flood-color="#000" flood-opacity=".5"/>
+    </filter>
+    <path id="copas" d="M0 30C-28 10-30-12-16-20-7-25 0-17 0-10 0-17 7-25 16-20 30-12 28 10 0 30z"/>
+  </defs>
+
+  <rect x="6" y="6" width="244" height="244" rx="58" fill="url(#fundo)"/>
+  <rect x="6" y="6" width="244" height="244" rx="58" fill="url(#brilho)"/>
+  <rect x="11" y="11" width="234" height="234" rx="53" fill="none" stroke="url(#aro)" stroke-width="4" stroke-opacity=".8"/>
+
+  <!-- carta de trás: o verso vinho com o medalhão -->
+  <g transform="rotate(-13 104 136)" filter="url(#sombra)">
+    <rect x="50" y="62" width="108" height="150" rx="14" fill="url(#vinho)"/>
+    <rect x="58" y="70" width="92" height="134" rx="8" fill="url(#losangos)" stroke="#f2c14e" stroke-opacity=".75" stroke-width="2.5"/>
+    <g transform="translate(104 137) rotate(45)">
+      <rect x="-22" y="-22" width="44" height="44" rx="8" fill="#7d1a2e" stroke="#f2c14e" stroke-width="3"/>
+    </g>
+    <circle cx="104" cy="137" r="6" fill="#f2c14e"/>
+  </g>
+
+  <!-- carta da frente: Ás de copas -->
+  <g transform="rotate(11 150 132)" filter="url(#sombra)">
+    <rect x="96" y="56" width="108" height="150" rx="14" fill="url(#frente)" stroke="#d9c49a" stroke-width="1.5"/>
+    <text x="108" y="92" font-family="'Playfair Display', Georgia, serif" font-weight="800" font-size="34" fill="#c8102e">A</text>
+    <use href="#copas" transform="translate(119 108) scale(.32)" fill="#c8102e"/>
+    <circle cx="150" cy="135" r="35" fill="none" stroke="#e6cf9c" stroke-width="2"/>
+    <use href="#copas" transform="translate(150 136) scale(.82)" fill="#c8102e"/>
+  </g>
+</svg>

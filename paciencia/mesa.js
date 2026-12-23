@@ -12,6 +12,7 @@ const Mesa = (() => {
   const ler = (k, padrao) => { try { return JSON.parse(localStorage.getItem(k)) ?? padrao; } catch { return padrao; } };
   const gravar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem espaço: segue na memória */ } };
   const VALORES = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+  const calmo = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ---------- As cartas na mesa ----------
   // Cada carta é um elemento fixo que desliza (transform) de um lugar para outro e vira em 3D.
@@ -53,7 +54,11 @@ const Mesa = (() => {
         el.classList.toggle('fechada', !p.aberta);
         el.style.visibility = '';
         clearTimeout(e.t);
-        if (mudou && !instante) { el.style.zIndex = 4000 + p.z; e.t = setTimeout(() => { el.style.zIndex = p.z; }, d + dur + 60); }
+        if (mudou && !instante) {
+          el.style.zIndex = 4000 + p.z; e.t = setTimeout(() => { el.style.zIndex = p.z; }, d + dur + 60);
+          // No caminho a carta sobe um pouco da mesa (as que acabaram de ser soltas já vêm erguidas do arrasto).
+          if (!el.style.transformOrigin && !calmo()) el.animate([{ scale: 1 }, { scale: 1.07, offset: 0.4 }, { scale: 1 }], { duration: dur, delay: d, easing: 'ease-out' });
+        }
         else el.style.zIndex = p.z;
         e.x = p.x; e.y = p.y; e.l = p.l;
       }
@@ -125,7 +130,7 @@ const Mesa = (() => {
       const pego = pegar(id, e);
       if (!pego) return;
       e.preventDefault();
-      a = { id, pego, x0: e.clientX, y0: e.clientY, ativo: false, pid: e.pointerId, alvo: null, chave: '' };
+      a = { id, pego, x0: e.clientX, y0: e.clientY, ativo: false, pid: e.pointerId, alvo: null, chave: '', lx: e.clientX, t: e.timeStamp, v: 0, vAlvo: 0, raf: 0 };
       try { el.setPointerCapture(e.pointerId); } catch { /* segue sem captura */ }
     });
     addEventListener('pointermove', e => {
@@ -135,19 +140,42 @@ const Mesa = (() => {
         if (Math.hypot(dx, dy) < 6) return;
         if (a.pego.erro) { recusar(a.pego); a = null; return; }
         a.ativo = true;
-        a.pego.ids.forEach((id, k) => { const x = els.get(id); clearTimeout(x.t); x.el.classList.add('arrastando'); x.el.style.zIndex = 6000 + k; });
+        a.pego.ids.forEach((id, k) => {
+          const x = els.get(id), r = x.el.getBoundingClientRect();
+          clearTimeout(x.t); clearTimeout(x.solta);
+          x.el.style.transitionDelay = ''; x.el.style.transitionDuration = '';
+          x.el.style.transformOrigin = `${(a.x0 - r.left).toFixed(1)}px ${(a.y0 - r.top).toFixed(1)}px`;
+          x.el.classList.add('arrastando'); x.el.style.zIndex = 6000 + k;
+        });
+        if (!calmo()) a.raf = requestAnimationFrame(inclinar);
       }
+      const dt = Math.max(8, e.timeStamp - a.t);
+      a.vAlvo += ((e.clientX - a.lx) / dt - a.vAlvo) * 0.5; a.lx = e.clientX; a.t = e.timeStamp;
       for (const id of a.pego.ids) { const x = els.get(id); x.el.style.transform = `translate(${x.x + dx}px, ${x.y + dy}px)`; }
       const d = alvo(a.pego, dx, dy), k = JSON.stringify(d);
       if (k !== a.chave) { a.chave = k; a.alvo = d; marcar(d); }
     });
+    // A inclinação segue a velocidade e volta sozinha quando o mouse para.
+    function inclinar() {
+      if (!a || !a.ativo) return;
+      a.vAlvo *= 0.82;
+      a.v += (a.vAlvo - a.v) * 0.25;
+      const giro = Math.max(-10, Math.min(10, a.v * 9)).toFixed(2) + 'deg';
+      for (const id of a.pego.ids) els.get(id).el.style.rotate = giro;
+      a.raf = requestAnimationFrame(inclinar);
+    }
     function fim(e, cancelou) {
       if (!a || e.pointerId !== a.pid) return;
       const x = a;
       a = null;
       if (!x.ativo) { if (!cancelou) tocar(x.id, x.pego); return; }
+      cancelAnimationFrame(x.raf);
       marcar(null);
-      x.pego.ids.forEach(id => els.get(id).el.classList.remove('arrastando'));
+      x.pego.ids.forEach(id => {
+        const c = els.get(id);
+        c.el.classList.remove('arrastando'); c.el.style.rotate = '';
+        c.solta = setTimeout(() => { c.el.style.transformOrigin = ''; }, 420);
+      });
       soltar(x.pego, cancelou ? null : alvo(x.pego, e.clientX - x.x0, e.clientY - x.y0));
     }
     addEventListener('pointerup', e => fim(e, false));

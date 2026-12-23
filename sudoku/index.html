@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sudoku</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%23f7f1e3'/%3E%3Cpath d='M12.7 3v26M19.3 3v26M3 12.7h26M3 19.3h26' stroke='%23c9bfa6' stroke-width='1.6'/%3E%3Ctext x='16' y='21.6' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='10' fill='%231f4fa8'%3E5%3C/text%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='none' stroke='%231f4fa8' stroke-width='2.4'/%3E%3C/svg%3E">
+<!-- a regra da transição vem aqui no próprio arquivo: o navegador decide se anima ao ler o <body>, antes de os .css chegarem -->
+<style>@view-transition { navigation: auto; } @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }</style>
+<link rel="stylesheet" href="../transicao.css">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<div class="parede" aria-hidden="true"></div>
+
+<header>
+  <h1>Sudoku</h1>
+  <nav>
+    <a href="../index.html">Outros jogos</a>
+    <button id="b-diario">Desafio do dia</button>
+    <button id="b-fases">Fases</button>
+    <button id="b-livre">Jogo livre</button>
+    <button id="b-historico">Meu histórico</button>
+    <button id="b-ajuda">Como jogar</button>
+    <button id="b-som" aria-pressed="true">Som ligado</button>
+  </nav>
+</header>
+
+<main>
+  <section class="mesa" aria-label="Tabuleiro">
+    <div class="placar">
+      <div class="onde"><b id="fase"></b><span id="cor"></span></div>
+      <dl>
+        <div><dt>Dificuldade</dt><dd><span id="dif"></span> <small id="faixa"></small></dd></div>
+        <div><dt>Tempo</dt><dd id="tempo">0:00</dd></div>
+        <div><dt>Preenchidas</dt><dd id="postos"></dd></div>
+      </dl>
+    </div>
+    <div class="palco" id="palco">
+      <div class="moldura" id="moldura">
+        <div class="grade" id="grade" tabindex="0" role="grid" aria-label="Grade do Sudoku. Use as setas para andar e os números de 1 a 9 para preencher."></div>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="conversa">
+      <svg id="mascote" data-humor="normal" viewBox="0 0 120 150" aria-hidden="true">
+        <path d="M30 42 22 13l25 18zM90 42l8-29-25 18z" fill="var(--tinta)"/>
+        <path d="M60 24c32 0 44 26 44 60 0 36-18 56-44 56S16 120 16 84c0-34 12-60 44-60z" fill="var(--tinta)"/>
+        <path d="M60 72c22 0 29 22 28 40-1 17-13 24-28 24s-27-7-28-24c-1-18 6-40 28-40z" fill="var(--esmalte)"/>
+        <g fill="none" stroke="var(--tinta)" stroke-width="2.4" stroke-linecap="round" opacity=".5">
+          <path d="M44 93q4 5 8 0 4 5 8 0 4 5 8 0 4 5 8 0"/><path d="M40 107q4 5 8 0 4 5 8 0 4 5 8 0 4 5 8 0 4 5 8 0"/><path d="M45 121q4 5 7.5 0 4 5 7.5 0 4 5 7.5 0 4 5 7.5 0"/></g>
+        <path d="M19 80c-10 16-8 38 8 48-2-18 0-34 6-44zM101 80c10 16 8 38-8 48 2-18 0-34-6-44z" fill="#000" opacity=".22"/>
+        <circle cx="42" cy="56" r="17" fill="var(--esmalte)"/><circle cx="78" cy="56" r="17" fill="var(--esmalte)"/>
+        <g fill="none" stroke="var(--ouro)" stroke-width="3.2"><circle cx="42" cy="56" r="17"/><circle cx="78" cy="56" r="17"/><path d="M58.5 53q1.5-4 3 0"/></g>
+        <path d="M60 64l-7 6 7 10 7-10z" fill="var(--ouro)"/>
+        <g fill="var(--ouro)"><ellipse cx="47" cy="140" rx="9" ry="4.5"/><ellipse cx="73" cy="140" rx="9" ry="4.5"/></g>
+        <g class="rosto">
+          <g class="normal"><circle cx="44" cy="57" r="7" fill="var(--escura)"/><circle cx="76" cy="57" r="7" fill="var(--escura)"/><circle cx="46.4" cy="54" r="2.3" fill="#fff"/><circle cx="78.4" cy="54" r="2.3" fill="#fff"/></g>
+          <g class="feliz" fill="none" stroke="var(--escura)" stroke-width="4" stroke-linecap="round"><path d="M34 61q8-11 16 0M70 61q8-11 16 0"/></g>
+          <g class="triste"><circle cx="42" cy="61" r="6" fill="var(--escura)"/><circle cx="78" cy="61" r="6" fill="var(--escura)"/><path d="M30 45l14 5M90 45l-14 5" stroke="var(--escura)" stroke-width="4" stroke-linecap="round"/></g>
+        </g>
+      </svg>
+      <p id="fala" aria-live="polite"></p>
+    </div>
+    <div class="teclado" id="teclado" aria-label="Números"></div>
+    <div class="acoes">
+      <button id="b-lapis" aria-pressed="false" title="Lápis (L ou espaço)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.2-4.6L16.6 4a1.9 1.9 0 0 1 2.7 0l.7.7a1.9 1.9 0 0 1 0 2.7L8.6 18.8z"/><path d="M14.6 6l3.4 3.4"/></svg><span>Lápis</span></button>
+      <button id="b-apagar" title="Apagar (Delete)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h11v14H9l-6-7z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg><span>Apagar</span></button>
+      <button id="b-desfazer" title="Desfazer (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span>Desfazer</span></button>
+      <button id="b-dica"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.8.6 1.1 1.4 1.1 2.2h5c0-.8.3-1.6 1.1-2.2A6 6 0 0 0 12 3z"/></svg><span id="t-dica">Dica</span></button>
+      <button id="b-anotar" title="Anota no lápis tudo o que ainda cabe em cada casa"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M15 17h5M17.5 14.5v5"/></svg><span>Anotar tudo</span></button>
+      <button id="b-trocar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h11l-3-3M20 17H9l3 3"/></svg><span id="t-trocar">Sortear outro</span></button>
+    </div>
+  </aside>
+</main>
+
+<dialog id="d-fases" aria-labelledby="t-fases"><form method="dialog"><h2 id="t-fases">Fases</h2><button class="fechar" aria-label="Fechar">×</button></form>
+  <p>Vencer uma fase libera a próxima, e cada uma é um pouco mais difícil que a anterior. As primeiras se resolvem só olhando onde cada número cabe; depois chegam os pares, os peixes, as asas e as correntes. Depois da fase 40 as cores voltam, sem a simetria das grades, mais duras e sem fim.</p><div id="mapa"></div></dialog>
+
+<dialog id="d-livre" aria-labelledby="t-livre"><form method="dialog"><h2 id="t-livre">Jogo livre</h2><button class="fechar" aria-label="Fechar">×</button></form>
+  <fieldset id="f-dif"><legend>Dificuldade</legend><div class="opcoes"></div></fieldset>
+  <p class="nota" id="nota-livre"></p>
+  <button class="forte" id="b-gerar">Gerar jogo</button></dialog>
+
+<dialog id="d-ajuda" class="largo" aria-labelledby="t-ajuda"><form method="dialog"><h2 id="t-ajuda">Como jogar</h2><button class="fechar" aria-label="Fechar">×</button></form>
+  <ul>
+    <li>Preencha a grade para que cada <b>linha</b>, cada <b>coluna</b> e cada <b>bloco</b> de 3 × 3 tenha os números de 1 a 9, sem repetir.</li>
+    <li>Toda grade tem <b>uma solução só</b> e dá para resolver na lógica, sem chutar.</li>
+    <li><b>Clique numa casa</b> e digite o número (ou use o teclado da tela). Sem casa escolhida, clicar num número da tela vira um pincel: cada casa que você clicar recebe esse número.</li>
+    <li>O <b>lápis</b> (tecla L ou espaço) anota os números que ainda cabem numa casa. Shift com o número também anota. <b>Anotar tudo</b> preenche o lápis de todas as casas de uma vez.</li>
+    <li>O jogo <b>não conta onde você errou</b>. Ele só marca em vermelho um número repetido na mesma linha, coluna ou bloco, porque isso qualquer um vê.</li>
+    <li><b>Dica</b> aponta o próximo passo que a lógica já resolve, com o que está certo na grade, e explica por quê. Se precisar, <b>Mostrar</b> faz o passo por você.</li>
+    <li><b>Desafio do dia</b>: um Sudoku novo por dia, o mesmo o dia inteiro. Segunda é o mais leve e domingo o mais duro.</li>
+  </ul>
+  <h3>As técnicas que as dicas ensinam</h3>
+  <dl class="tecnicas">
+    <div><dt>A última que falta</dt><dd>A região tem só uma casa vazia: ela fica com o número que falta.</dd></div>
+    <div><dt>O único lugar</dt><dd>Numa região, um número só cabe numa casa, porque as outras já veem esse número.</dd></div>
+    <div><dt>A única opção</dt><dd>A casa já vê oito números diferentes: sobra um.</dd></div>
+    <div><dt>O bloco aponta</dt><dd>Dentro de um bloco, o número só cabe numa linha (ou coluna). Ele sai do resto dessa linha.</dd></div>
+    <div><dt>A linha prende o bloco</dt><dd>Numa linha, o número só cabe dentro de um bloco. Ele sai do resto desse bloco.</dd></div>
+    <div><dt>Par, trio e quadra à vista</dt><dd>Duas casas que só aceitam os mesmos dois números ficam com eles. Esses números saem do resto da região. Vale também com três e quatro.</dd></div>
+    <div><dt>Par, trio e quadra escondidos</dt><dd>Dois números que só cabem nas mesmas duas casas de uma região ficam com elas, e os outros números saem dessas casas.</dd></div>
+    <div><dt>X-Wing, Peixe-espada e Água-viva</dt><dd>Em duas linhas, o número só cabe nas mesmas duas colunas: essas colunas já têm o seu número ali, e ele sai do resto delas. Com três linhas é o peixe-espada; com quatro, a água-viva.</dd></div>
+    <div><dt>Asa XY e Asa XYZ</dt><dd>Uma casa do meio com dois (ou três) números e duas pontas que dividem um número com ela. Seja qual for o número do meio, uma das casas fica com o número comum, e quem vê todas não pode ter esse número.</dd></div>
+    <div><dt>Correntes</dt><dd>Elos em que uma das duas casas tem que ser o número levam de uma ponta até a outra. Uma das pontas fica com ele, e quem vê as duas pontas não pode ter esse número.</dd></div>
+  </dl>
+  <h3>Como a pontuação funciona</h3>
+  <ul>
+    <li><b>Dificuldade (0 a 1000)</b> é medida resolvendo a grade como uma pessoa faria: o passo mais difícil, quantos passos difíceis há e quantas jogadas certas existem em cada momento. Ela nunca chega a 1000.</li>
+    <li><b>Desempenho (0 a 1000)</b> é 60% precisão e 40% ritmo. O tempo esperado cresce com a dificuldade. Cada número mostrado tira 10% e cada dica, 3%.</li>
+    <li><b>Erros</b> são contados em silêncio, a cada número posto numa casa em que ele não vai, e só aparecem no fim.</li>
+    <li><b>Estrelas</b>: três com até 10% de erros sobre as casas a preencher, duas com até 40%, uma acima disso. Cada dica vale por 1 erro e cada número mostrado, por 3.</li>
+  </ul></dialog>
+
+<dialog id="d-historico" class="largo" aria-labelledby="t-historico"><form method="dialog"><h2 id="t-historico">Meu histórico</h2><button class="fechar" aria-label="Fechar">×</button></form>
+  <div id="historico"></div></dialog>
+
+<dialog id="d-vitoria" aria-labelledby="t-vitoria">
+  <div class="estrelas grandes" id="v-estrelas"></div><h2 id="t-vitoria"></h2><p id="v-frase"></p>
+  <dl class="numeros" id="v-numeros"></dl>
+  <div class="acoes"><button id="v-historico">Ver histórico</button><button id="v-seguir" class="forte"></button></div></dialog>
+
+<canvas id="chuva" aria-hidden="true"></canvas>
+<script src="../sinal.js"></script>
+<script src="gerador.js"></script>
+<script src="jogo.js"></script>
+</body>
+</html>

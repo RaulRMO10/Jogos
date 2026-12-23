@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#2b1757">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Bingo · sua cartela</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23e5484d'/%3E%3Ccircle cx='16' cy='16' r='8.5' fill='%23fff'/%3E%3Ctext x='16' y='20.5' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='12' fill='%232b2233'%3E7%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="cartela.css">
+<link rel="stylesheet" href="celular.css">
+</head>
+<body>
+<div class="noite" aria-hidden="true"></div>
+
+<header class="topo">
+  <h1>Bingo</h1>
+  <span class="chip-sala" id="chip-sala" hidden>Sala <b id="sala-cod"></b></span>
+  <span class="ligacao" id="ligacao" hidden><i></i><span>reconectando</span></span>
+  <button class="eu" id="b-eu" hidden aria-haspopup="dialog"><i id="eu-cor"></i><span id="eu-nome"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+</header>
+
+<!-- Entrar na mesa -->
+<main class="tela entrar" id="t-entrar">
+  <form class="cartao" id="f-entrar" autocomplete="off">
+    <div class="enfeite" aria-hidden="true"><span style="--c:#2d7be0">B</span><span style="--c:#e5484d">I</span><span style="--c:#8e4ec6">N</span><span style="--c:#1f9d5c">G</span><span style="--c:#ec7f00">O</span></div>
+    <h2>Bora jogar!</h2>
+    <p class="sub" id="entrar-sub">O sorteio é no PC; aqui fica a sua cartela.</p>
+    <label class="campo" id="campo-sala" hidden><span>Código da sala</span><input id="i-sala" maxlength="4" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="ABCD" pattern="[A-Za-z]{4}"></label>
+    <label class="campo"><span>Seu nome</span><input id="i-nome" maxlength="18" autocapitalize="words" enterkeyhint="go" placeholder="Como te chamam na mesa" required></label>
+    <fieldset class="campo"><legend>Quantas cartelas?</legend><div class="quantas" id="i-quer"></div></fieldset>
+    <p class="erro" id="entrar-erro" aria-live="polite"></p>
+    <button class="forte" id="b-entrar">Entrar na mesa</button>
+  </form>
+</main>
+
+<!-- Na mesa -->
+<main class="tela mesa" id="t-mesa" hidden>
+  <section class="placa" id="placa">
+    <div class="bola-vez" id="bola-vez" aria-live="assertive"></div>
+    <div class="placa-texto">
+      <p class="valendo" id="valendo"></p>
+      <ol class="ultimas" id="ultimas" aria-label="Bolas anteriores"></ol>
+      <p class="conta" id="conta"></p>
+    </div>
+  </section>
+  <section class="espera" id="espera" hidden>
+    <div class="bolinhas" aria-hidden="true"><i style="--c:#2d7be0"></i><i style="--c:#e5484d"></i><i style="--c:#ffc21a"></i><i style="--c:#1f9d5c"></i></div>
+    <p id="espera-texto">Esperando o PC começar a rodada</p>
+    <ul class="na-mesa" id="na-mesa"></ul>
+  </section>
+  <div class="faixa-aviso" id="faixa" hidden></div>
+  <section class="cartelas" id="cartelas"></section>
+  <p class="dica-tela" id="dica-tela">Deixe a tela do celular ligada durante a rodada.</p>
+</main>
+
+<footer class="rodape" id="rodape" hidden>
+  <label class="chave"><input type="checkbox" id="i-sozinho"><span>Marcar sozinho</span></label>
+  <button class="gritar" id="b-gritar" disabled>Quina!</button>
+</footer>
+
+<!-- Fim de linha: a sala fechou, ou tiraram da mesa -->
+<main class="tela recado" id="t-recado" hidden>
+  <div class="cartao">
+    <h2 id="recado-titulo"></h2>
+    <p class="sub" id="recado-texto"></p>
+    <button class="forte" id="b-recado">Entrar de novo</button>
+  </div>
+</main>
+
+<div class="festa-cel" id="festa-cel" hidden>
+  <div class="festa-caixa">
+    <p class="festa-titulo" id="festa-titulo"></p>
+    <p class="festa-quem" id="festa-quem"></p>
+    <div class="festa-cartela" id="festa-cartela"></div>
+    <p class="festa-nota" id="festa-nota"></p>
+    <button class="forte" id="b-festa">Continuar</button>
+  </div>
+</div>
+
+<dialog class="folha" id="d-eu" aria-labelledby="t-eu">
+  <form method="dialog">
+    <h2 id="t-eu">Você na mesa</h2>
+    <label class="campo"><span>Seu nome</span><input id="e-nome" maxlength="18" autocapitalize="words"></label>
+    <label class="chave-linha"><input type="checkbox" id="e-voz"><span>Cantar as bolas neste celular<small>Para quem joga de longe e não escuta a mesa.</small></span></label>
+    <fieldset class="campo" id="e-quer-campo"><legend>Cartelas na próxima rodada</legend><div class="quantas" id="e-quer"></div></fieldset>
+    <div class="folha-botoes"><button class="forte" value="salvar" id="b-salvar">Pronto</button><button class="sair" value="sair" id="b-sair">Sair da mesa</button></div>
+  </form>
+</dialog>
+
+<div class="avisos" id="avisos" aria-live="polite"></div>
+<canvas id="confete" aria-hidden="true"></canvas>
+
+<script src="regras.js"></script>
+<script src="../sala.js"></script>
+<script src="cartela.js"></script>
+</body>
+</html>

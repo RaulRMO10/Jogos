@@ -200,7 +200,8 @@
   }
 
   const relogio = () => { $('tempo').textContent = fmt(J.seg); };
-  const pular = k => { if (!calmo.matches) vaga(k).casas.forEach((i, p) => casas[i].animate([{ scale: 1 }, { scale: 1.2 }, { scale: 1 }], { duration: 240, delay: p * 20, easing: 'ease-out' })); };
+  // O número que encaixa pula casa por casa, com uma mola: sobe, passa um pouco do tamanho e assenta.
+  const pular = k => { if (!calmo.matches) vaga(k).casas.forEach((i, p) => casas[i].animate([{ scale: 1, translate: '0 0' }, { scale: 1.2, translate: '0 -4px', offset: 0.35 }, { scale: 0.95, translate: '0 0', offset: 0.7 }, { scale: 1, translate: '0 0' }], { duration: 380, delay: p * 30, easing: 'ease-out' })); };
 
   // ---------- jogadas ----------
   const lembrar = () => { passado.push({ ...J.dig }); if (passado.length > 300) passado.shift(); };
@@ -694,4 +695,6 @@
   rotuloSom(); rotuloDiario();
   if (J && !J.fim) { montar(); falar(J.seg ? 'Que bom que você voltou! Seu jogo está como você deixou.' : INICIO[0], 'feliz'); }
   else comecar('fase', S.liberado);
+  // O atalho "Desafio do dia" da tela inicial chega com #desafio: abre direto nele (ou diz que o de hoje já foi).
+  if (location.hash === '#desafio') { history.replaceState(null, '', location.pathname + location.search); $('b-diario').click(); }
 }

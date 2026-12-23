@@ -1,0 +1,26 @@
+/* A cartela de bingo: a mesma no PC e no celular. O tamanho dos números acompanha a largura da cartela. */
+.cartela { --marca: var(--cor-jogador, #e5484d); container-type: inline-size; background: linear-gradient(#fffdf6, #fbf3e2); border-radius: 18px; padding: 3.2cqi; padding: 10px; color: #2b2233; box-shadow: 0 5px 0 #d8c7a3, 0 16px 30px -12px rgb(0 0 0 / .5); position: relative; }
+.cartela::before { content: ""; position: absolute; inset: 5px; border: 2px dashed rgb(160 120 60 / .22); border-radius: 14px; pointer-events: none; }
+.cab { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2.2cqi; margin-bottom: 2.2cqi; }
+.cab i { font-style: normal; display: grid; place-items: center; height: 13cqi; border-radius: 3cqi; background: var(--c); color: #fff; font-weight: 700; font-size: 9cqi; line-height: 1; box-shadow: inset 0 -.9cqi 0 rgb(0 0 0 / .18), inset 0 .6cqi 0 rgb(255 255 255 / .25); text-shadow: 0 .3cqi 0 rgb(0 0 0 / .2); }
+.cab90 { display: flex; align-items: baseline; justify-content: space-between; padding: 0 1cqi; margin-bottom: 1.2cqi; }
+.cab90 span { font-weight: 700; font-size: 3.6cqi; color: #5b3a8a; }
+.cab90 small { font-size: 2.6cqi; color: #8a7a66; }
+.numeros { display: grid; gap: 1.8cqi; }
+.c75 .numeros { grid-template-columns: repeat(5, 1fr); }
+.c90 .numeros { grid-template-columns: repeat(9, 1fr); gap: .9cqi; }
+.n { position: relative; aspect-ratio: 1; display: grid; place-items: center; border-radius: 3cqi; background: #fff; border: 2px solid color-mix(in srgb, var(--c, #ccc) 28%, #eee3cd); font: inherit; font-weight: 600; font-size: 8.4cqi; line-height: 1; color: #2b2233; padding: 0; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.c90 .n { aspect-ratio: .86; border-radius: 1.6cqi; font-size: 4.6cqi; border-width: 1.5px; }
+button.n { cursor: pointer; transition: translate .12s, background-color .2s; }
+button.n:active { translate: 0 1px; }
+.n.vazio { background: repeating-linear-gradient(45deg, #f2e8d3 0 5px, #ece0c6 5px 10px); border-color: transparent; }
+.n.livre { background: radial-gradient(circle, #fff2c4, #ffd76a); border-color: #f2c04c; }
+.n.livre svg { width: 58%; fill: #e08e00; filter: drop-shadow(0 1px 0 rgb(255 255 255 / .7)); }
+/* A marcação: um carimbo redondo da cor do jogador, um pouco torto, como o de tinta. */
+.n.marcada::after { content: ""; position: absolute; inset: 8%; border-radius: 47% 53% 50% 50%; background: radial-gradient(circle at 38% 32%, color-mix(in srgb, var(--marca) 55%, #fff) 0, var(--marca) 62%, color-mix(in srgb, var(--marca) 80%, #000) 100%); opacity: .8; rotate: var(--g); mix-blend-mode: multiply; animation: carimbo .34s cubic-bezier(.3, 1.6, .5, 1); pointer-events: none; }
+.n.marcada { color: #1b1320; }
+@keyframes carimbo { from { scale: 1.7; opacity: 0; } }
+.n.linha { border-color: #ffb800; box-shadow: 0 0 0 2px #ffc21a, 0 0 16px 3px rgb(255 194 26 / .75); z-index: 1; animation: acender .8s ease-in-out infinite alternate; }
+@keyframes acender { to { box-shadow: 0 0 0 3px #ffd34d, 0 0 26px 6px rgb(255 194 26 / .9); } }
+.n.saiu:not(.marcada) { background: color-mix(in srgb, var(--c) 10%, #fff); }
+@media (prefers-reduced-motion: reduce) { .n.marcada::after, .n.linha { animation: none; } }

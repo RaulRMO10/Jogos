@@ -8,7 +8,12 @@
 <title>Caxeta</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b3f30'/%3E%3Crect x='7' y='5' width='15' height='21' rx='3' fill='%23f8f2e2' transform='rotate(-12 14 16)'/%3E%3Crect x='11' y='6' width='15' height='21' rx='3' fill='%23fffef9' stroke='%23c9962c'/%3E%3Cpath d='M18.5 11.5c-1.6 2.4-5 4.4-5 7.3 0 1.8 1.4 3 3 3 .8 0 1.5-.4 2-.9.5.5 1.2.9 2 .9 1.6 0 3-1.2 3-3 0-2.9-3.4-4.9-5-7.3z' fill='%23c8102e'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="cartas.css">
+<!-- a regra da transição vem aqui no próprio arquivo: o navegador decide se anima ao ler o <body>, antes de os .css chegarem -->
+<style>@view-transition { navigation: auto; } @media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } }</style>
+<link rel="stylesheet" href="../transicao.css">
 <link rel="stylesheet" href="estilo.css">
+<link rel="stylesheet" href="acabamento.css">
+<link rel="stylesheet" href="../salao.css">
 </head>
 <body>
 <header class="topo">
@@ -22,7 +27,7 @@
   <section class="heroi">
     <div class="leque-capa" id="leque-capa" aria-hidden="true"></div>
     <h1>CAXETA</h1>
-    <p class="subtitulo">Contra os bots, do seu jeito.</p>
+    <p class="subtitulo">Contra os bots ou com os amigos, do seu jeito.</p>
     <div id="continuar"></div>
   </section>
 
@@ -101,6 +106,10 @@
 <script src="figuras.js"></script>
 <script src="desenho.js"></script>
 <script src="som.js"></script>
+<script src="movimento.js"></script>
+<script src="../qr.js"></script>
+<script src="../sala.js"></script>
+<script src="../salao.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

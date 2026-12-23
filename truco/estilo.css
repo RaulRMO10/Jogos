@@ -236,6 +236,9 @@ svg { flex: none; }
 .lugar .quem-nome small { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
 .lugar .quem-nome small.nos { color: var(--nos); }
 .lugar .quem-nome small.eles { color: var(--eles); }
+.lugar .quem-nome small.caiu { color: var(--texto-3); }
+.lugar.fora { opacity: 0.55; filter: grayscale(0.7); }
+.espera-dono { margin-top: 14px; }
 .leque-verso { position: relative; height: calc(var(--cv) * 1.4 + 6px); display: flex; justify-content: center; }
 .leque-verso .carta { --w: var(--cv); margin-left: calc(var(--cv) * -0.45); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
 .leque-verso .carta:first-child { margin-left: 0; }

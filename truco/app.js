@@ -50,6 +50,16 @@
   const baloes = {};
   const CANCELADO = Symbol('cancelado');
 
+  // Sala com amigos. modoSala: null (contra o computador), 'mesa' (criei a sala: a partida roda aqui e eu sou o juiz)
+  // ou 'conv' (entrei com o código: recebo a mesa já virada para o meu lugar, só com as minhas cartas).
+  let modoSala = null;
+  let reserva = [];          // na mesa: o bot que joga por quem caiu da conexão
+  let evN = 0;               // recados da partida: na mesa, quantos saíram; no convidado, o último que entrou
+  const fora = new Set();    // lugares (como eu vejo a mesa) de quem caiu da conexão
+  const CHAVE_SALA = 'truco.sala.partida.v1';
+  const CORES_AMIGOS = [COR_EU, '#38bdf8', '#a3e635', '#f472b6'];
+  const contar = () => !modoSala; // os números do jogo são só das partidas contra o computador
+
   const M = () => P.mao;
   const vel = () => (PREF.rapido ? 0.5 : 1);
   const timeDe = i => i % 2;
@@ -65,7 +75,7 @@
   const nomeEspecial = (modo = P.modo) => (T.regra(modo).especial === 10 ? 'Mão de dez' : 'Mão de onze');
   async function pausa(ms) { const g = geracao; await espera(ms); if (g !== geracao) throw CANCELADO; }
   async function aguardar(pr) { const g = geracao; const r = await pr; if (g !== geracao) throw CANCELADO; return r; }
-  const salvar = () => { if (P) gravar(CHAVE, P); };
+  const salvar = () => { if (P && modoSala !== 'conv') gravar(modoSala ? CHAVE_SALA : CHAVE, P); };
   const tempoPensar = () => (700 + Math.random() * 600) * vel();
 
   // Frases da mesa.
@@ -206,18 +216,29 @@
       box.append(linha);
       cont.append(box);
     }
+    Salao.montarInicio($('.painel.preparo'));
   }
 
   function mostrar(tela) {
     $('#inicio').hidden = tela !== 'inicio';
     $('#mesa').hidden = tela !== 'mesa';
+    if ($('#salao')) $('#salao').hidden = true;
     $('#topo-info').innerHTML = '';
     if (tela === 'inicio') { document.title = 'Truco'; montarInicio(); }
+  }
+
+  // A mesa limpa, sem nada da partida de antes (lugares de outra mesa, cartas, recados).
+  function limparMesa() {
+    for (const id of ['placar', 'vira-box', 'lugares', 'slots', 'mao', 'eu', 'aviso']) { const e = $('#' + id); e.innerHTML = ''; delete e.dataset.k; delete e.dataset.html; }
+    placarAntes = null;
   }
 
   // ---------- Começar e continuar ----------
   function novaPartida() {
     abandonar();
+    modoSala = null;
+    limparMesa();
+    fora.clear();
     const eu = { nome: PREF.nome.trim() || 'Você', humano: true, cor: COR_EU };
     const bot = k => ({ nome: PREF.bots[k].nome.trim() || ROSTOS[k].nome, cor: PREF.bots[k].cor, nivel: PREF.bots[k].nivel });
     const jogadores = PREF.modo === '1x1' ? [eu, bot('oponente')] : [eu, bot('oponente'), bot('parceiro'), bot('oponente2')];
@@ -233,6 +254,9 @@
 
   function continuar(salva) {
     abandonar();
+    modoSala = null;
+    limparMesa();
+    fora.clear();
     P = salva;
     bots = P.jogadores.map(j => (j.humano ? null : B.criar(j.nivel)));
     naMesa = P.mao && P.mao.fase !== 'fim' ? P.mao.jogadas[P.mao.vaza].map(x => ({ ...x })) : [];
@@ -252,6 +276,8 @@
     $('#voos').innerHTML = '';
     for (const k in baloes) delete baloes[k];
     distribuindo = null; viraVisivel = true; destaque = null; selecionada = null; cobrir = false; ocupado = false;
+    cancelarEsperas();
+    acorda();
     P = null;
   }
 
@@ -272,6 +298,7 @@
         if (m.fase === 'onze') await faseOnze();
         else if (m.fase === 'aposta') await faseAposta();
         else if (m.vez === EU) await vezHumano();
+        else if (P.jogadores[m.vez].remoto) await vezRemota(m.vez);
         else await vezBot(m.vez);
         if (laco !== geracao) throw CANCELADO;
       }
@@ -287,6 +314,19 @@
     if (P.mao && P.mao.fase === 'fim') bots.forEach((b, j) => b && b.aprender(T.visao(P, j)));
     T.novaMao(P);
     bots.forEach(b => b && b.novaMao());
+    reserva.forEach(b => b && b.novaMao());
+    anunciar({ tipo: 'mao' });
+    // o parceiro bot faz o sinal da carta mais forte dele
+    await mostrarMao(dupla() && bots[2] && M().especial !== 'ferro' ? textoSinal(M().maos[2]) : null);
+  }
+
+  const textoSinal = mao => {
+    const s = B.sinal(mao, ctx());
+    return s.tipo === 'manilha' ? `Sinal: tenho <b>${s.nome}</b>` : s.tipo === 'alta' ? `Sinal: tenho um <b>${s.nome}</b>` : 'Sinal: <b>tô fraco</b>';
+  };
+
+  // A mão nova na tela: as cartas voando, a mão especial e o sinal do parceiro bot.
+  async function mostrarMao(sinal) {
     naMesa = []; selecionada = null; cobrir = false; destaque = null;
     for (const k in baloes) delete baloes[k];
     salvar();
@@ -294,12 +334,7 @@
     const m = M();
     if (m.especial === 'ferro') await gritar(null, 'Mão de ferro', 'Todo mundo no escuro: ninguém vê as próprias cartas', true);
     else if (m.especial === 'onze') await gritar(null, nomeEspecial(), `${m.timeOnze === 0 ? (dupla() ? 'Vocês têm' : 'Você tem') : `${dupla() ? 'Eles têm' : escapar(P.jogadores[1].nome) + ' tem'}`} ${R().especial} pontos`, true);
-    // o parceiro bot faz o sinal da carta mais forte dele
-    if (dupla() && m.especial !== 'ferro') {
-      const s = B.sinal(m.maos[2], ctx());
-      const txt = s.tipo === 'manilha' ? `Sinal: tenho <b>${s.nome}</b>` : s.tipo === 'alta' ? `Sinal: tenho um <b>${s.nome}</b>` : 'Sinal: <b>tô fraco</b>';
-      balao(2, txt, 'sinal', 3800 * vel());
-    }
+    if (sinal) balao(2, sinal, 'sinal', 3800 * vel());
   }
 
   // ---------- Distribuição ----------
@@ -369,8 +404,7 @@
     const ry0 = virar ? 180 : 0, ry1 = paraBaixo ? 180 : 0;
     v.style.transform = pos(de, de.width / w, rot0, ry0);
     $('#voos').append(v);
-    const anim = v.animate([{ transform: pos(de, de.width / w, rot0, ry0) }, { transform: pos(para, 1, rot1, ry1) }],
-      { duration: dur, delay: atraso, easing: 'cubic-bezier(.22,.7,.3,1)', fill: 'both' });
+    const anim = v.animate(Movimento.trajeto({ de, para, w, h, rot0, rot1, ry0, ry1 }), { duration: dur, delay: atraso, easing: 'cubic-bezier(.3,.62,.25,1)', fill: 'both' });
     return anim.finished.then(() => v, () => v);
   }
 
@@ -393,6 +427,7 @@
     // a carta sai da mão já
     const r = T.jogar(P, i, c, coberta);
     if (!r) { (await voo).remove(); render(); return null; }
+    anunciar({ tipo: 'jogou', j: i, c, coberta: M().eventos.findLast(e => e.tipo === 'jogou').coberta });
     selecionada = null; cobrir = false;
     salvar();
     renderMao(); renderLugares();
@@ -471,7 +506,8 @@
       if (acao.tipo === 'truco') {
         if (!T.pedir(P, EU)) continue;
         salvar();
-        NUM.trucos++; gravar(CHAVE_NUM, NUM);
+        anunciar({ tipo: 'pediu', j: EU });
+        if (contar()) { NUM.trucos++; gravar(CHAVE_NUM, NUM); }
         render();
         await gritar(EU, `${nomeAposta(m.aposta.valor)}!`, 'Você pediu');
         return;
@@ -496,15 +532,17 @@
   }
 
   // ---------- A vez de um bot ----------
-  async function vezBot(i) {
+  // `cerebro`: o bot do lugar, ou o de reserva que joga por quem caiu da conexão.
+  async function vezBot(i, cerebro = bots[i]) {
     const m = M();
     balao(i, 'pensando');
     render();
     await pausa(tempoPensar());
     const v = T.visao(P, i);
-    if (T.podePedir(P, i) && bots[i].pedeTruco(v)) {
+    if (T.podePedir(P, i) && cerebro.pedeTruco(v)) {
       T.pedir(P, i);
       salvar();
+      anunciar({ tipo: 'pediu', j: i });
       balao(i, sortear(FALAS[nomeAposta(m.aposta.valor)]), 'grita', 1600 * vel());
       render();
       await gritar(i, `${nomeAposta(m.aposta.valor)}!`, `${escapar(quem(i))} pediu`);
@@ -512,10 +550,34 @@
     }
     let jog;
     if (m.especial === 'ferro') { jog = { c: sortear(m.maos[i]), coberta: false }; }
-    else jog = bots[i].jogada(v);
+    else jog = cerebro.jogada(v);
     delete baloes[i];
     ocupado = true;
     try { await jogarCarta(i, jog.c, jog.coberta); } finally { ocupado = false; }
+  }
+
+  // ---------- A vez de quem está na sala (na mesa de quem criou) ----------
+  async function vezRemota(i) {
+    balao(i, 'pensando');
+    render();
+    const w = await aguardar(esperarDe([i], ['jogar', 'truco']));
+    if (!w) return;
+    if (w.bot) { delete baloes[i]; await vezBot(i, reserva[i]); return; }
+    const x = w.x, m = M();
+    if (x.t === 'truco') {
+      if (!T.pedir(P, i)) { mandarEstado(i); return; }
+      salvar();
+      anunciar({ tipo: 'pediu', j: i });
+      balao(i, `${nomeAposta(m.aposta.valor)}!`, 'grita', 1600 * vel());
+      render();
+      await gritar(i, `${nomeAposta(m.aposta.valor)}!`, `${escapar(quem(i))} pediu`);
+      return;
+    }
+    const c = +x.c;
+    if (m.fase !== 'jogar' || m.vez !== i || !m.maos[i].includes(c)) { mandarEstado(i); return; }
+    delete baloes[i];
+    ocupado = true;
+    try { await jogarCarta(i, c, !!x.coberta); } finally { ocupado = false; }
   }
 
   // ---------- Truco pedido: a resposta ----------
@@ -529,26 +591,41 @@
   async function faseAposta() {
     const m = M(), ap = m.aposta;
     const t = 1 - ap.time;
-    if (t === 0) {
-      // o meu time responde: eu decido (com o conselho do parceiro, na dupla)
-      const r = await perguntarAposta();
-      if (!r) return;
-      await aplicarResposta(EU, r);
-      return;
+    const humanos = timeJogadores(t).filter(j => P.jogadores[j].humano);
+    if (humanos.length) {
+      // pessoas respondem pelo time (eu, com o conselho do parceiro bot, e quem está na sala): vale a primeira resposta
+      const euNoTime = humanos.includes(EU);
+      const deFora = humanos.filter(j => P.jogadores[j].remoto);
+      deFora.forEach(j => balao(j, 'pensando'));
+      render();
+      const corrida = [];
+      if (euNoTime) corrida.push(perguntarAposta(dupla() && bots[2] ? bots[2].responde(T.visao(P, 2)) : null).then(r => r && { i: EU, r }, () => null));
+      if (deFora.length) corrida.push(esperarDe(deFora, ['resposta'], { semBot: euNoTime }).then(w => (!w ? null : w.bot ? { bot: true } : { i: w.i, r: w.x.r })));
+      const res = await aguardar(Promise.race(corrida));
+      fecharPergunta();
+      cancelarEsperas();
+      deFora.forEach(j => { if (baloes[j]?.html === 'pensando') delete baloes[j]; });
+      if (!res) return;
+      if (!res.bot) {
+        const ok = res.r === 'aceita' || res.r === 'corre' || (res.r === 'aumenta' && proxValor(ap.valor));
+        if (!ok || !(await aplicarResposta(res.i, res.r))) mandarEstado(res.i);
+        return;
+      }
     }
     const f = falante(t, ap.de);
     balao(f, 'pensando');
     render();
     await pausa(tempoPensar() * 1.2);
-    const rs = timeJogadores(t).map(j => bots[j].responde(T.visao(P, j)));
+    const rs = timeJogadores(t).map(j => (bots[j] || reserva[j]).responde(T.visao(P, j)));
     const r = rs.includes('aumenta') ? 'aumenta' : rs.includes('aceita') ? 'aceita' : 'corre';
     await aplicarResposta(f, r);
   }
 
   async function aplicarResposta(i, r) {
     const m = M(), ap = { ...m.aposta };
-    if (!T.responder(P, i, r)) return;
+    if (!T.responder(P, i, r)) return false;
     salvar();
+    anunciar({ tipo: 'resposta', j: i, r });
     if (r === 'aceita') {
       if (i === EU) balao(EU, 'Desce!', '', 1400 * vel()); else balao(i, sortear(FALAS.aceita), '', 1600 * vel());
       Som.ficha(); Som.ficha(0.08);
@@ -556,8 +633,7 @@
       await pausa(900 * vel());
     } else if (r === 'corre') {
       if (i === EU) balao(EU, 'Corri.', '', 1400 * vel()); else balao(i, sortear(FALAS.corre), '', 1600 * vel());
-      if (ap.time === 0) { NUM.correram++; } else NUM.corremos++;
-      gravar(CHAVE_NUM, NUM);
+      if (contar()) { if (ap.time === 0) NUM.correram++; else NUM.corremos++; gravar(CHAVE_NUM, NUM); }
       render();
       await pausa(1000 * vel());
     } else {
@@ -566,17 +642,18 @@
       render();
       await gritar(i, `${nomeAposta(novo)}!`, `${escapar(quem(i))} aumentou`);
     }
+    return true;
   }
 
-  function perguntarAposta() {
+  // `r`: o que o parceiro bot faria ('aumenta', 'aceita' ou 'corre'), ou null sem parceiro bot.
+  function perguntarAposta(r = null) {
     const m = M(), ap = m.aposta;
     const atual = m.valor, novo = ap.valor, maior = proxValor(novo);
     const box = $('#pergunta');
     const chamador = quem(ap.de);
     const corre = `${nomeTime(ap.time)} ${dupla() ? 'marcam' : 'marca'} ${atual}`;
     let conselho = '';
-    if (dupla()) {
-      const r = bots[2].responde(T.visao(P, 2));
+    if (dupla() && r) {
       const fala = r === 'aumenta' ? `pede ${nomeAposta(maior) ? nomeAposta(maior).toLowerCase() : 'mais'}!` : r === 'aceita' ? 'aceita!' : 'corre.';
       conselho = `<p>${escapar(P.jogadores[2].nome)}, seu parceiro: <b>${fala}</b></p>`;
     }
@@ -599,27 +676,36 @@
 
   // ---------- Mão de onze (de dez no mineiro) ----------
   async function faseOnze() {
-    const m = M();
-    if (m.timeOnze === 0) {
-      const joga = await perguntarOnze();
-      if (joga === null) return;
-      T.decidirOnze(P, joga);
-      salvar();
-      balao(EU, joga ? 'Vamos jogar!' : 'Corremos.', '', 1500 * vel());
-      if (joga) NUM.onze.p++;
-      gravar(CHAVE_NUM, NUM);
+    const m = M(), t = m.timeOnze;
+    const humanos = timeJogadores(t).filter(j => P.jogadores[j].humano);
+    let joga = null, f = falante(t, P.dealer);
+    if (humanos.length) {
+      // decide quem responder primeiro no time (eu e quem está na sala)
+      const euNoTime = humanos.includes(EU);
+      const deFora = humanos.filter(j => P.jogadores[j].remoto);
+      deFora.forEach(j => balao(j, 'pensando'));
       render();
-      await pausa(900 * vel());
-      return;
+      const corrida = [];
+      if (euNoTime) corrida.push(perguntarOnze().then(v => (v === null ? null : { i: EU, joga: v }), () => null));
+      if (deFora.length) corrida.push(esperarDe(deFora, ['onze'], { semBot: euNoTime }).then(w => (!w ? null : w.bot ? { bot: true } : { i: w.i, joga: !!w.x.joga })));
+      const res = await aguardar(Promise.race(corrida));
+      fecharPergunta();
+      cancelarEsperas();
+      deFora.forEach(j => { if (baloes[j]?.html === 'pensando') delete baloes[j]; });
+      if (!res) return;
+      if (!res.bot) { f = res.i; joga = res.joga; }
     }
-    const f = falante(1, P.dealer);
-    balao(f, 'pensando');
-    render();
-    await pausa(tempoPensar() * 1.3);
-    const joga = timeJogadores(1).some(j => bots[j].onze(T.visao(P, j)));
+    if (joga === null) {
+      balao(f, 'pensando');
+      render();
+      await pausa(tempoPensar() * 1.3);
+      joga = timeJogadores(t).some(j => (bots[j] || reserva[j]).onze(T.visao(P, j)));
+    }
     T.decidirOnze(P, joga);
     salvar();
-    balao(f, sortear(joga ? FALAS.onzeJoga : FALAS.onzeCorre), '', 1800 * vel());
+    anunciar({ tipo: 'onze', joga, f });
+    balao(f, f === EU ? (joga ? 'Vamos jogar!' : 'Corremos.') : sortear(joga ? FALAS.onzeJoga : FALAS.onzeCorre), '', 1800 * vel());
+    if (joga && t === 0 && contar()) { NUM.onze.p++; gravar(CHAVE_NUM, NUM); }
     render();
     await pausa(1000 * vel());
   }
@@ -649,7 +735,7 @@
   // ---------- Fim da mão ----------
   async function fimDeMao() {
     const m = M(), res = m.resultado;
-    if (!m.contado) {
+    if (!m.contado && contar()) {
       m.contado = true;
       NUM.maos++;
       if (res.time === 0) { NUM.maosGanhas++; NUM.maior = Math.max(NUM.maior, res.pontos); }
@@ -689,6 +775,17 @@
   // ---------- Fim da partida ----------
   async function fimDePartida() {
     const venci = P.campeao === 0;
+    if (modoSala) {
+      localStorage.removeItem(CHAVE_SALA);
+      if (venci) { Som.vitoria(); confete(); } else Som.perdeu();
+      const j = abrirJanela(`${htmlFim()}
+        <div class="rodape"><button class="botao botao-fantasma" data-a="sala">Voltar para a sala</button><button class="botao botao-ouro" data-a="denovo">Jogar de novo</button></div>`, { fechar: false });
+      await aguardar(new Promise(resolve => {
+        j.querySelector('[data-a="denovo"]').onclick = () => { fecharJanela(); resolve(); Salao.comecar(); };
+        j.querySelector('[data-a="sala"]').onclick = () => { fecharJanela(); resolve(); abandonar(); modoSala = null; Salao.voltarSala(); };
+      }));
+      return;
+    }
     if (!P.contado) {
       P.contado = true;
       NUM.partidas++;
@@ -702,18 +799,25 @@
     }
     localStorage.removeItem(CHAVE);
     if (venci) { Som.vitoria(); confete(); } else Som.perdeu();
-    const plural = dupla();
-    const titulo = venci ? (plural ? 'Vocês <span class="ouro">venceram</span>!' : 'Você <span class="ouro">venceu</span>!') : (plural ? 'Eles venceram' : `${escapar(P.jogadores[1].nome)} venceu`);
-    const lado = t => `<div class="lado ${t === 0 ? 'nos' : 'eles'}${P.campeao === t ? ' venceu' : ''}"><span class="nome-time">${escapar(nomeTime(t))}</span><span class="pts">${P.pontos[t]}</span><small>${t === 0 ? (plural ? `você e ${escapar(P.jogadores[2].nome)}` : 'você') : plural ? `${escapar(P.jogadores[1].nome)} e ${escapar(P.jogadores[3].nome)}` : B.PERFIS[P.jogadores[1].nivel].nome.toLowerCase()}</small></div>`;
-    const maos = P.historico.length, minhas = P.historico.filter(h => h.time === 0).length;
-    const pedidos = P.historico.reduce((a, h) => a + h.pediu.filter(j => j === EU).length, 0);
-    const j = abrirJanela(`<h2 class="titulo-fim">${titulo}</h2><p class="sub">${maos} mãos, ${minhas} para ${plural ? 'vocês' : 'você'}. Você pediu ou aumentou o truco ${pedidos} ${pedidos === 1 ? 'vez' : 'vezes'}.</p>
-      <div class="placar-final">${lado(0)}<span class="x">×</span>${lado(1)}</div>
+    const j = abrirJanela(`${htmlFim()}
       <div class="rodape"><button class="botao botao-fantasma" data-a="mudar">Mudar a mesa</button><button class="botao botao-ouro" data-a="denovo">Jogar de novo</button></div>`, { fechar: false });
     await aguardar(new Promise(resolve => {
       j.querySelector('[data-a="denovo"]').onclick = () => { fecharJanela(); resolve(); novaPartida(); };
       j.querySelector('[data-a="mudar"]').onclick = () => { fecharJanela(); resolve(); abandonar(); mostrar('inicio'); };
     }));
+  }
+
+  // O placar final (o título, as mãos e os dois lados).
+  function htmlFim() {
+    const venci = P.campeao === 0;
+    const plural = dupla();
+    const titulo = venci ? (plural ? 'Vocês <span class="ouro">venceram</span>!' : 'Você <span class="ouro">venceu</span>!') : (plural ? 'Eles venceram' : `${escapar(P.jogadores[1].nome)} venceu`);
+    const quemE = j => (j.humano ? 'na sala' : B.PERFIS[j.nivel].nome.toLowerCase());
+    const lado = t => `<div class="lado ${t === 0 ? 'nos' : 'eles'}${P.campeao === t ? ' venceu' : ''}"><span class="nome-time">${escapar(nomeTime(t))}</span><span class="pts">${P.pontos[t]}</span><small>${t === 0 ? (plural ? `você e ${escapar(P.jogadores[2].nome)}` : 'você') : plural ? `${escapar(P.jogadores[1].nome)} e ${escapar(P.jogadores[3].nome)}` : quemE(P.jogadores[1])}</small></div>`;
+    const maos = P.historico.length, minhas = P.historico.filter(h => h.time === 0).length;
+    const pedidos = P.historico.reduce((a, h) => a + h.pediu.filter(j => j === EU).length, 0);
+    return `<h2 class="titulo-fim">${titulo}</h2><p class="sub">${maos} mãos, ${minhas} para ${plural ? 'vocês' : 'você'}. Você pediu ou aumentou o truco ${pedidos} ${pedidos === 1 ? 'vez' : 'vezes'}.</p>
+      <div class="placar-final">${lado(0)}<span class="x">×</span>${lado(1)}</div>`;
   }
 
   function confete() {
@@ -748,7 +852,7 @@
 
   function renderTopo() {
     document.title = `Truco · ${P.pontos[0]} × ${P.pontos[1]}`;
-    $('#topo-info').innerHTML = `<span>Mão <b>${P.numero}</b> · ${R().nome.toLowerCase()} · ${dupla() ? 'em dupla' : 'mano a mano'}</span>`;
+    $('#topo-info').innerHTML = `<span>Mão <b>${P.numero}</b> · ${R().nome.toLowerCase()} · ${dupla() ? 'em dupla' : 'mano a mano'}${modoSala && Salao.S ? ` · sala <b>${escapar(Salao.S.codigo)}</b>` : ''}</span>`;
   }
 
   let placarAntes = null;
@@ -817,9 +921,10 @@
       const j = P.jogadores[i];
       const parceiro = timeDe(i) === 0;
       el.classList.toggle('parceiro', parceiro);
-      el.classList.toggle('da-vez', (m.fase === 'jogar' && m.vez === i) || (m.fase === 'aposta' && baloes[i]?.html === 'pensando'));
+      el.classList.toggle('fora', fora.has(i));
+      el.classList.toggle('da-vez', (m.fase === 'jogar' && m.vez === i) || ((m.fase === 'aposta' || m.fase === 'onze') && baloes[i]?.html === 'pensando'));
       const qtd = distribuindo ? distribuindo[i] : m.maos[i].length;
-      const tag = parceiro ? '<small class="nos">Parceiro</small>' : `<small class="eles">${B.PERFIS[j.nivel].nome}</small>`;
+      const tag = fora.has(i) ? '<small class="caiu">Caiu</small>' : parceiro ? '<small class="nos">Parceiro</small>' : `<small class="eles">${j.humano ? 'Amigo' : B.PERFIS[j.nivel].nome}</small>`;
       const k = `${j.nome}|${qtd}|${P.dealer === i}|${tag}`;
       if (el.dataset.k !== k) {
         el.dataset.k = k;
@@ -1128,12 +1233,17 @@
   function janelaMenu() {
     const naMesa_ = !!P && !$('#mesa').hidden;
     const chave = (id, rot, on) => `<label class="chave"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span class="chave-corpo"><b>${rot}</b></span></label>`;
+    const sala = !$('#mesa').hidden && modoSala ? (modoSala === 'mesa' ? '<button class="botao botao-fantasma" data-a="voltar-sala">Voltar para a sala (a partida acaba)</button><button class="botao botao-perigo" data-a="sair-sala">Fechar a sala</button>' : '<button class="botao botao-perigo" data-a="sair-sala">Sair da sala</button>') : '';
     const j = abrirJanela(`<h2>Menu</h2><div class="menu-lista">
-      ${chave('m-som', 'Som', PREF.som)}${chave('m-rapido', 'Jogo mais rápido', PREF.rapido)}${naMesa_ ? chave('m-dicas', 'Dicas nesta partida', P.dicas) : ''}
+      ${chave('m-som', 'Som', PREF.som)}${chave('m-rapido', 'Jogo mais rápido', PREF.rapido)}${naMesa_ && !modoSala ? chave('m-dicas', 'Dicas nesta partida', P.dicas) : ''}
       <button class="botao botao-fantasma" data-a="regras">Regras</button>
       <button class="botao botao-fantasma" data-a="numeros">Seus números</button>
-      ${naMesa_ ? '<button class="botao botao-fantasma" data-a="inicio">Ir para o início (a partida fica salva)</button><button class="botao botao-perigo" data-a="abandonar">Abandonar a partida</button>' : ''}
+      ${naMesa_ && !modoSala ? '<button class="botao botao-fantasma" data-a="inicio">Ir para o início (a partida fica salva)</button><button class="botao botao-perigo" data-a="abandonar">Abandonar a partida</button>' : ''}${sala}
       </div>`, { estreita: true });
+    const vs = j.querySelector('[data-a="voltar-sala"]');
+    if (vs) vs.onclick = () => { if (!confirm('Voltar para a sala? A partida acaba para todos.')) return; fecharJanela(); abandonar(); modoSala = null; localStorage.removeItem(CHAVE_SALA); Salao.voltarSala(); };
+    const ss = j.querySelector('[data-a="sair-sala"]');
+    if (ss) ss.onclick = () => { if (!confirm(modoSala === 'mesa' ? 'Fechar a sala? A partida acaba e todos saem.' : 'Sair da sala? Um bot joga no seu lugar.')) return; fecharJanela(); abandonar(); modoSala = null; localStorage.removeItem(CHAVE_SALA); Salao.sair(); };
     j.querySelector('#m-som').onchange = e => { PREF.som = Som.ligado = e.target.checked; salvarPref(); };
     j.querySelector('#m-rapido').onchange = e => { PREF.rapido = e.target.checked; salvarPref(); };
     const d = j.querySelector('#m-dicas');
@@ -1146,11 +1256,391 @@
     if (ab) ab.onclick = () => { if (!confirm('Abandonar esta partida?')) return; fecharJanela(); abandonar(); localStorage.removeItem(CHAVE); mostrar('inicio'); };
   }
 
+  // ---------- Sala com amigos: na mesa de quem criou ----------
+  // A mesa é o juiz: roda a partida, confere cada jogada e manda para cada pessoa a mesa virada para o lugar
+  // dela (ela sempre se vê embaixo, no time de baixo), só com as cartas que ela pode ver.
+  const OCULTA = 100;           // cartas que a pessoa não vê (100, 101…): só ocupam o lugar na mão
+  const ESPERA_FORA = 15000;    // quanto a mesa espera quem caiu antes de um bot jogar no lugar
+  const girar = (i, s) => (i == null ? i : (i - s + P.n) % P.n);
+  const timeVisto = (t, s) => (s % 2 === 1 && (t === 0 || t === 1) ? 1 - t : t);
+
+  function vista(s) {
+    const n = P.n, g = i => girar(i, s), gt = t => timeVisto(t, s), de = k => (k + s) % n;
+    const troca = v => (s % 2 === 1 ? [v[1], v[0]] : v.slice());
+    const Q = {
+      versao: P.versao, baralho: P.baralho, modo: P.modo, n, dicas: !!P.dicas, numero: P.numero, inicio: P.inicio,
+      jogadores: Array.from({ length: n }, (_, k) => { const j = P.jogadores[de(k)]; return { nome: j.nome, humano: j.humano, nivel: j.nivel, cor: j.cor, time: k % 2 }; }),
+      pontos: troca(P.pontos), dealer: g(P.dealer), campeao: gt(P.campeao),
+      historico: P.historico.map(h => ({ ...h, inicial: null, time: gt(h.time), resultados: h.resultados.map(gt), pediu: h.pediu.map(g), quem: g(h.quem), placar: troca(h.placar) })),
+      mao: null,
+    };
+    const M = P.mao;
+    if (M) {
+      // na mão de onze os parceiros do time que tem onze veem as cartas um do outro
+      const parceiro = n === 4 ? (s + 2) % 4 : null;
+      const ve = h => h === s || (parceiro === h && M.especial === 'onze' && M.timeOnze === timeDe(s));
+      const esconde = (h, v) => (ve(h) ? v.slice() : v.map((_, q) => OCULTA + g(h) * 3 + q));
+      Q.mao = {
+        numero: M.numero, vira: M.vira, especial: M.especial, vaza: M.vaza, valor: M.valor, fase: M.fase, contado: M.contado,
+        maos: Array.from({ length: n }, (_, k) => esconde(de(k), M.maos[de(k)])),
+        inicial: Array.from({ length: n }, (_, k) => esconde(de(k), M.inicial[de(k)])),
+        entrega: M.entrega.map(g),
+        jogadas: M.jogadas.map(v => v.map(x => ({ j: g(x.j), c: x.coberta && x.j !== s ? OCULTA + 50 : x.c, coberta: x.coberta }))),
+        resultados: M.resultados.map(gt),
+        ganhadores: M.ganhadores.map(g),
+        iniciouVaza: M.iniciouVaza.map(g),
+        vez: g(M.vez), comecou: g(M.comecou),
+        aposta: M.aposta && { de: g(M.aposta.de), time: gt(M.aposta.time), valor: M.aposta.valor },
+        ultimoAumento: gt(M.ultimoAumento),
+        timeOnze: gt(M.timeOnze),
+        eventos: M.eventos.map(e => ({ ...e, j: g(e.j), time: gt(e.time), ...(e.tipo === 'jogou' && e.coberta && e.j !== s ? { c: null } : {}) })),
+        resultado: M.resultado && { ...M.resultado, time: gt(M.resultado.time), quem: g(M.resultado.quem), antes: troca(M.resultado.antes) },
+      };
+    }
+    return Q;
+  }
+
+  // Cada mudança na partida vira um recado numerado para cada pessoa da sala, já virado para o lugar dela.
+  function anunciar(ev) {
+    if (modoSala !== 'mesa' || !P) return;
+    evN++;
+    caixa.clear();
+    const m = P.mao, lista = [];
+    P.jogadores.forEach((j, s) => {
+      if (!j.remoto) return;
+      const e = { ...ev, j: girar(ev.j, s), f: girar(ev.f, s) };
+      if (e.tipo === 'jogou' && e.coberta && ev.j !== s) e.c = null;
+      const msg = { t: 'ev', n: evN, ev: e };
+      if (ev.tipo === 'mao' || ev.tipo === 'estado') msg.P = vista(s);
+      // o parceiro bot de quem está na sala também faz o sinal e dá a opinião no truco
+      const p = P.n === 4 ? (s + 2) % 4 : null;
+      if (p !== null && bots[p] && m) {
+        if (ev.tipo === 'mao' && m.especial !== 'ferro') msg.sinal = textoSinal(m.maos[p]);
+        if (m.fase === 'aposta' && m.aposta.time !== timeDe(s)) msg.conselho = bots[p].responde(T.visao(P, p));
+      }
+      lista.push({ i: s, msg });
+    });
+    if (lista.length) Salao.lote(lista);
+  }
+  // A mesa inteira para uma pessoa (quando ela chega, volta da conexão ou se perdeu).
+  function mandarEstado(s) {
+    if (modoSala !== 'mesa' || !P || !P.jogadores[s]?.remoto) return;
+    Salao.mandarLugar(s, { t: 'ev', n: evN, ev: { tipo: 'estado' }, P: vista(s) });
+  }
+
+  // Esperando o recado de quem está na sala. Se a pessoa cair e não voltar em 15 segundos (ou sair da sala),
+  // um bot joga no lugar dela. Um recado que chega antes da hora fica na caixa até a mesa pedir.
+  const esperas = [], caixa = new Map();
+  const caiuEm = new Map(); // desde quando cada um está fora (para não esperar de novo a cada vez)
+  function esperarDe(lugares, tipos, { semBot = false } = {}) {
+    for (const i of lugares) { const x = caixa.get(i); if (x && tipos.includes(x.t)) { caixa.delete(i); return Promise.resolve({ i, x }); } }
+    return new Promise(resolve => {
+      const desde = Date.now();
+      const w = { lugares, tipos, resolve: v => { clearInterval(w.relogio); const k = esperas.indexOf(w); if (k >= 0) esperas.splice(k, 1); resolve(v); } };
+      w.relogio = setInterval(() => {
+        if (semBot) return;
+        const lug = Salao.S?.lugares || [];
+        if (lugares.every(i => lug[i]?.saiu)) { w.resolve({ bot: true }); return; }
+        if (lugares.some(i => Salao.estaOnline(i))) return;
+        const caiu = Math.min(...lugares.map(i => caiuEm.get(i) ?? desde));
+        if (Date.now() - caiu > ESPERA_FORA) w.resolve({ bot: true });
+      }, 400);
+      esperas.push(w);
+    });
+  }
+  function cancelarEsperas() { for (const w of esperas.slice()) w.resolve(null); }
+  function fecharPergunta() { $('#pergunta').hidden = true; if (perguntaResolver) { const r = perguntaResolver; perguntaResolver = null; r(null); } }
+
+  function recadoDaSala(i, x) {
+    if (modoSala !== 'mesa' || !P) return;
+    if (x.t === 'sync') { mandarEstado(i); return; }
+    if (x.n !== evN) return; // jogou em cima de uma mesa velha: o próximo recado acerta o aparelho dela
+    const w = esperas.find(w => w.lugares.includes(i) && w.tipos.includes(x.t));
+    if (w) w.resolve({ i, x }); else caixa.set(i, x);
+  }
+  function presencaNaMesa(i, on) {
+    if (modoSala !== 'mesa' || !P || !P.jogadores[i]) return;
+    const estava = !fora.has(i);
+    if (on) { fora.delete(i); caiuEm.delete(i); } else { fora.add(i); if (!caiuEm.has(i)) caiuEm.set(i, Date.now()); }
+    if (estava === on) return;
+    const nome = escapar(P.jogadores[i].nome);
+    avisar(on ? `<b>${nome}</b> voltou.` : `<b>${nome}</b> caiu da conexão. Se não voltar logo, um bot joga no lugar.`, on ? 2200 : 4500);
+    if (P.mao) renderLugares();
+  }
+  function saiuDaSala(i) {
+    if (modoSala !== 'mesa' || !P || !P.jogadores[i]) return;
+    fora.add(i);
+    avisar(`<b>${escapar(P.jogadores[i].nome)}</b> saiu da sala. Um bot joga no lugar.`);
+    if (P.mao) renderLugares();
+  }
+
+  function preparar() {
+    bots = P.jogadores.map(j => (j.humano ? null : B.criar(j.nivel)));
+    reserva = P.jogadores.map(j => (j.remoto ? B.criar('medio') : null));
+  }
+  function comecarSala(S) {
+    abandonar();
+    modoSala = 'mesa';
+    limparMesa();
+    fora.clear();
+    const c = S.conf;
+    const jogadores = S.lugares.map((l, i) => (l.tipo === 'eu' ? { nome: S.nome, humano: true, cor: COR_EU } : l.tipo === 'pessoa' ? { nome: l.nome, humano: true, cor: CORES_AMIGOS[i] } : { nome: l.nome, cor: l.cor, nivel: l.nivel }));
+    P = T.criar({ jogadores, baralho: c.baralho, modo: c.variante });
+    caiuEm.clear();
+    S.lugares.forEach((l, i) => { if (l.tipo === 'pessoa') { P.jogadores[i].remoto = l.id; if (!Salao.estaOnline(i)) { fora.add(i); caiuEm.set(i, Date.now()); } } });
+    P.dicas = !!c.dicas;
+    P.sala = S.codigo;
+    preparar();
+    naMesa = [];
+    evN = 0;
+    salvar();
+    mostrar('mesa');
+    medir();
+    anunciar({ tipo: 'estado' });
+    jogar();
+  }
+  // A página de quem criou a sala recarregou no meio da partida: segue de onde parou.
+  function retomarSala(S) {
+    const salva = ler(CHAVE_SALA, null);
+    if (!salva || salva.sala !== S.codigo || salva.campeao !== null || salva.versao !== 1) return false;
+    abandonar();
+    modoSala = 'mesa';
+    limparMesa();
+    fora.clear(); caiuEm.clear();
+    P = salva;
+    preparar();
+    naMesa = P.mao && P.mao.fase !== 'fim' ? P.mao.jogadas[P.mao.vaza].map(x => ({ ...x })) : [];
+    evN = 0;
+    mostrar('mesa');
+    medir();
+    render();
+    P.jogadores.forEach((j, s) => { if (j.remoto) mandarEstado(s); });
+    jogar();
+    return true;
+  }
+
+  // ---------- Sala com amigos: no aparelho de quem entrou ----------
+  // Os recados da mesa chegam numerados e são refeitos aqui em ordem, com as mesmas animações (a carta
+  // voando, o truco gritado). Daqui só saem as minhas decisões: a mesa confere e devolve para todos.
+  let fila = [], acordar = null, eco = null, enviado = false, buraco = 0, conselhoSala = null, fimVisto = 0, proximo = 1;
+  const chegados = new Map();
+  function acorda() { const a = acordar; acordar = null; if (a) a(); }
+
+  function entrarConvidado(lobby) {
+    abandonar();
+    fecharJanela();
+    modoSala = 'conv';
+    limparMesa();
+    fora.clear();
+    fila = []; chegados.clear(); proximo = 1; evN = 0; eco = null; enviado = false; conselhoSala = null; fimVisto = 0;
+    mostrar('mesa');
+    medir();
+    $('#topo-info').innerHTML = `<span>Sala <b>${escapar(Salao.S?.codigo || '')}</b></span>`;
+    $('#aviso').innerHTML = '<span>Entrando na partida…</span>';
+    if (lobby) genteDaSala(lobby);
+    lacoConvidado();
+  }
+  function chegouDaSala(m) {
+    if (modoSala !== 'conv' || m.t !== 'ev' || !m.ev) return;
+    if (m.ev.tipo === 'estado') { chegados.clear(); fila = [m]; proximo = m.n + 1; }
+    else if (m.n >= proximo) {
+      chegados.set(m.n, m);
+      while (chegados.has(proximo)) { fila.push(chegados.get(proximo)); chegados.delete(proximo); proximo++; }
+      // faltou um recado no meio: se não chegar logo, pede a mesa inteira
+      clearTimeout(buraco);
+      if (chegados.size) buraco = setTimeout(() => { if (chegados.size) Salao.mandar({ t: 'sync' }); }, 2500);
+    }
+    acorda();
+  }
+  function genteDaSala(lobby) {
+    if (modoSala !== 'conv' || !lobby?.lugares) return;
+    const n = lobby.lugares.length;
+    fora.clear();
+    lobby.lugares.forEach((l, i) => { if (l.online === false) fora.add((i - lobby.eu + n) % n); });
+    if (P && P.mao) renderLugares();
+  }
+  function conexaoDaSala(ok) {
+    if (modoSala !== 'conv') return;
+    if (!ok) avisar('A conexão caiu. Tentando voltar…', 600000);
+    else { avisar('Conectado de novo.', 1500); acorda(); }
+  }
+
+  async function lacoConvidado() {
+    if (laco === geracao) return;
+    const minha = (laco = geracao);
+    try {
+      while (modoSala === 'conv') {
+        if (fila.length) await processar(fila.shift());
+        else await esperarConvidado();
+      }
+    } catch (e) {
+      if (e !== CANCELADO) { console.error(e); Salao.mandar({ t: 'sync' }); }
+    } finally {
+      if (laco === minha) {
+        laco = -1;
+        if (modoSala === 'conv' && geracao === minha) setTimeout(lacoConvidado, 300);
+      }
+    }
+  }
+
+  async function processar(msg) {
+    const ev = msg.ev;
+    for (const k in baloes) if (baloes[k].html === 'pensando') delete baloes[k];
+    if (ev.tipo === 'estado') {
+      fecharJanela(); fecharPergunta();
+      $('#faixa').hidden = true; $('#grito').innerHTML = ''; $('#voos').innerHTML = '';
+      P = msg.P; evN = msg.n; eco = null; enviado = false; conselhoSala = null;
+      distribuindo = null; viraVisivel = true; destaque = null; selecionada = null; cobrir = false; ocupado = false;
+      naMesa = P.mao && P.mao.fase !== 'fim' ? P.mao.jogadas[P.mao.vaza].map(x => ({ ...x })) : [];
+      fimVisto = P.mao && P.mao.fase === 'fim' ? P.numero : 0;
+      if (!P.mao) { limparMesa(); $('#aviso').innerHTML = '<span>As cartas já vão sair…</span>'; } else render();
+      if (P.campeao !== null) fimConvidado();
+      return;
+    }
+    if (!P) { Salao.mandar({ t: 'sync' }); return; }
+    evN = msg.n; enviado = false;
+    if (eco) {
+      // a minha carta, que já voou aqui: se a mesa contou outra coisa, pede a mesa inteira
+      const minha = ev.tipo === 'jogou' && ev.j === EU && ev.c === eco.c;
+      eco = null;
+      if (!minha) Salao.mandar({ t: 'sync' });
+      return;
+    }
+    let ok = true;
+    if (ev.tipo === 'mao') { P = msg.P; conselhoSala = null; fecharJanela(); await mostrarMao(msg.sinal || null); }
+    else if (ev.tipo === 'jogou') {
+      // a carta de quem jogou entra na mão dela aqui (eu só via o verso); a coberta continua sem nome
+      const mao = M().maos[ev.j];
+      let c = ev.c;
+      if (c === null) c = mao.find(x => x >= OCULTA) ?? mao[0];
+      else if (!mao.includes(c)) { const k = mao.findIndex(x => x >= OCULTA); if (k >= 0) mao[k] = c; }
+      ocupado = true;
+      try { ok = !!(await jogarCarta(ev.j, c, ev.coberta)); } finally { ocupado = false; }
+    } else if (ev.tipo === 'pediu') {
+      ok = T.pedir(P, ev.j);
+      if (ok) {
+        conselhoSala = msg.conselho ?? null;
+        const v = M().aposta.valor;
+        if (ev.j !== EU) balao(ev.j, P.jogadores[ev.j].humano ? `${nomeAposta(v)}!` : sortear(FALAS[nomeAposta(v)]), 'grita', 1600 * vel());
+        render();
+        await gritar(ev.j, `${nomeAposta(v)}!`, ev.j === EU ? 'Você pediu' : `${escapar(quem(ev.j))} pediu`);
+      }
+    } else if (ev.tipo === 'resposta') {
+      conselhoSala = msg.conselho ?? null;
+      ok = await aplicarResposta(ev.j, ev.r);
+    } else if (ev.tipo === 'onze') {
+      ok = T.decidirOnze(P, ev.joga);
+      if (ok) {
+        balao(ev.f, ev.f === EU ? (ev.joga ? 'Vamos jogar!' : 'Corremos.') : sortear(ev.joga ? FALAS.onzeJoga : FALAS.onzeCorre), '', 1800 * vel());
+        render();
+        await pausa(1000 * vel());
+      }
+    }
+    if (!ok) { Salao.mandar({ t: 'sync' }); return; }
+    await depoisDoEvento();
+  }
+  async function depoisDoEvento() {
+    if (P && P.mao && P.mao.fase === 'fim' && fimVisto !== P.numero) {
+      fimVisto = P.numero;
+      await fimDeMao();
+      if (P.campeao !== null) fimConvidado();
+    }
+  }
+  function fimConvidado() {
+    if (P.campeao === 0) { Som.vitoria(); confete(); } else Som.perdeu();
+    const dono = Salao.S?.lobby?.dono || 'quem criou a sala';
+    const j = abrirJanela(`${htmlFim()}<p class="sub espera-dono">Esperando ${escapar(dono)} decidir: jogar de novo ou voltar para a sala.</p>
+      <div class="rodape"><button class="botao botao-fantasma" data-a="sair">Sair da sala</button></div>`, { fechar: false });
+    j.querySelector('[data-a="sair"]').onclick = () => { fecharJanela(); abandonar(); modoSala = null; Salao.sair(); };
+  }
+
+  // Nada na fila: se é a minha vez (ou a minha resposta), espero eu decidir ou chegar um recado.
+  async function esperarConvidado() {
+    const m = P && P.mao;
+    const dorme = () => {
+      // mandei e a mesa não respondeu: pede a mesa inteira
+      const t = enviado || eco ? setTimeout(() => Salao.mandar({ t: 'sync' }), 9000) : 0;
+      return aguardar(new Promise(r => { acordar = r; })).finally(() => clearTimeout(t));
+    };
+    if (!m || enviado || eco || m.fase === 'fim' || P.campeao !== null || Salao.caiu()) return dorme();
+    if (m.fase === 'jogar' && m.vez === EU) {
+      Som.vez();
+      selecionada = null;
+      const pr = new Promise(r => { vezResolver = r; acordar = () => r(null); });
+      render();
+      const acao = await aguardar(pr);
+      vezResolver = null;
+      if (!acao) { render(); return; }
+      if (acao.tipo === 'truco') {
+        if (!T.podePedir(P, EU)) return;
+        enviado = true;
+        Salao.mandar({ t: 'truco', n: evN });
+        render();
+        return;
+      }
+      if (acao.tipo === 'jogar' && M().maos[EU].includes(acao.c)) {
+        eco = { c: acao.c };
+        Salao.mandar({ t: 'jogar', c: acao.c, coberta: !!acao.coberta, n: evN });
+        ocupado = true;
+        try { await jogarCarta(EU, acao.c, acao.coberta); } finally { ocupado = false; }
+        await depoisDoEvento();
+      }
+      return;
+    }
+    if (m.fase === 'aposta' && m.aposta.time !== 0) {
+      const pr = perguntarAposta(conselhoSala);
+      acordar = fecharPergunta;
+      const r = await pr;
+      if (!r) return;
+      enviado = true;
+      Salao.mandar({ t: 'resposta', r, n: evN });
+      render();
+      return;
+    }
+    if (m.fase === 'onze' && m.timeOnze === 0) {
+      const pr = perguntarOnze();
+      acordar = fecharPergunta;
+      const joga = await pr;
+      if (joga === null) return;
+      enviado = true;
+      Salao.mandar({ t: 'onze', joga, n: evN });
+      render();
+      return;
+    }
+    // a vez é de outro: o balão de quem está pensando
+    const pensa = m.fase === 'jogar' ? m.vez : m.fase === 'aposta' ? falante(1 - m.aposta.time, m.aposta.de) : m.fase === 'onze' ? falante(m.timeOnze, P.dealer) : null;
+    if (pensa !== null && pensa !== EU && !baloes[pensa]) balao(pensa, 'pensando');
+    render();
+    return dorme();
+  }
+
+  Salao.configurar({
+    jogo: 'truco', titulo: 'Truco', entrada: '/truco/index.html', min: 2,
+    nome: () => PREF.nome,
+    nomesBots: ['Juca', 'Bia', 'Dona Cida', 'Zeca', 'Lia'],
+    confPadrao: () => ({ modo: PREF.modo, variante: PREF.variante, baralho: PREF.baralho, dicas: false }),
+    opcoes: c => [
+      { k: 'modo', rotulo: 'Mesa', valores: [['1x1', 'Mano a mano', '2 pessoas'], ['2x2', 'Em dupla', '4 pessoas']] },
+      { k: 'variante', rotulo: 'Truco', valores: Object.entries(T.MODOS).map(([k, r]) => [k, r.nome]) },
+      { k: 'baralho', rotulo: 'Baralho', valores: Object.entries(T.MODOS[c.variante].baralhos).map(([k, b]) => [k, b.nome, b.resumo]) },
+      { k: 'dicas', rotulo: 'Dicas', valores: [[false, 'Sem dicas'], [true, 'Com dicas', 'para todos']] },
+    ],
+    ajustarConf: c => { if (!T.MODOS[c.variante]) c.variante = 'paulista'; if (!T.MODOS[c.variante].baralhos[c.baralho]) c.baralho = 'limpo'; },
+    lugares: c => (c.modo === '2x2' ? [{ tipo: 'eu', time: 0 }, { tipo: 'aberto', time: 1 }, { tipo: 'aberto', time: 0 }, { tipo: 'aberto', time: 1 }] : [{ tipo: 'eu' }, { tipo: 'aberto' }]),
+    botPadrao: i => { const k = ['oponente', 'oponente', 'parceiro', 'oponente2'][i] || 'oponente'; const b = PREF.bots[k]; return { nome: b.nome.trim() || ROSTOS[k].nome, cor: b.cor, nivel: b.nivel }; },
+    resumo: c => `Truco ${T.MODOS[c.variante].nome.toLowerCase()} · ${c.modo === '2x2' ? 'em dupla' : 'mano a mano'} · baralho ${T.MODOS[c.variante].baralhos[c.baralho].nome.toLowerCase()} · ${c.dicas ? 'com dicas' : 'sem dicas'}`,
+    som: () => Som.vez(),
+    aoComecar: comecarSala, aoRetomar: retomarSala, aoRecado: recadoDaSala, aoChegou: mandarEstado, aoPresenca: presencaNaMesa, aoSaiu: saiuDaSala,
+    aoEntrarJogo: entrarConvidado, aoConvidado: chegouDaSala, aoGente: genteDaSala, aoConexao: conexaoDaSala,
+    aoSairJogo: () => { abandonar(); modoSala = null; fecharJanela(); },
+    aoFim: () => { abandonar(); modoSala = null; fecharJanela(); mostrar('inicio'); },
+  });
+
   $('#b-menu').onclick = janelaMenu;
   $('#b-comecar').onclick = novaPartida;
   $('#b-regras').onclick = () => janelaRegras();
   $('#b-numeros').onclick = janelaNumeros;
 
   medir();
-  mostrar('inicio');
+  if (!Salao.iniciar()) mostrar('inicio');
 })();

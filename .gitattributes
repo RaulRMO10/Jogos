@@ -8,3 +8,6 @@ xadrez/lib/*.js linguist-vendored
 xadrez/lib/three.min.js -diff
 xadrez/lib/sf/* linguist-vendored
 *.cmd text eol=crlf
+*.ico binary
+*.png binary
+*.exe binary
