@@ -32,6 +32,8 @@ h2 { font-size: clamp(34px, 3.3vw, 56px); line-height: 1; font-weight: 700; }
 .feltro:hover .jogar { background: linear-gradient(#fbd977, #e9b43c); }
 .truco { background: radial-gradient(ellipse 80% 70% at 50% 40%, #155e78 0%, #041821 80%); }
 .truco .texto p:not(.andou) { color: #c4dbe3; }
+.poquer { background: radial-gradient(ellipse 80% 70% at 50% 40%, #22388c 0%, #050a26 80%); }
+.poquer .texto p:not(.andou) { color: #cfd7f2; }
 .paciencia { background: radial-gradient(ellipse 80% 70% at 50% 40%, #1f7a43 0%, #04190c 80%); }
 .paciencia .texto p:not(.andou) { color: #cde3d3; }
 .freecell { background: radial-gradient(ellipse 80% 70% at 50% 40%, #7a2338 0%, #1c050c 80%); }
@@ -45,16 +47,17 @@ h2 { font-size: clamp(34px, 3.3vw, 56px); line-height: 1; font-weight: 700; }
   .texto { align-self: start; }
   .jogo:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
-/* Seis jogos: três por linha nas telas largas e todos numa linha só nas bem largas. */
+/* Sete jogos: três por linha nas telas largas (o que sobra sozinho ocupa a linha) e todos numa linha só nas bem largas. */
 @media (min-width: 1280px) {
   main { grid-template-columns: repeat(3, 1fr); }
   .jogo:last-child:nth-child(odd) { grid-column: auto; }
+  .jogo:last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
   .cena { max-height: 300px; }
 }
 @media (min-width: 1760px) {
-  main { grid-template-columns: repeat(6, 1fr); grid-template-rows: 1fr 1fr; }
-  .jogo { padding-left: 16px; padding-right: 16px; }
-  h2 { font-size: clamp(26px, 2vw, 42px); }
+  main { grid-template-columns: repeat(7, 1fr); grid-template-rows: 1fr 1fr; }
+  .jogo, .jogo:last-child:nth-child(3n + 1) { grid-column: auto; padding-left: 14px; padding-right: 14px; }
+  h2 { font-size: clamp(24px, 1.75vw, 40px); }
   .texto p { font-size: 16px; }
   .jogar { padding: 10px 32px; font-size: 19px; }
   .cena { max-height: 46vh; }

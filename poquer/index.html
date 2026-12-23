@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1030">
+<title>Pôquer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23182a6e'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%23c8102e' stroke='%23fffdf6' stroke-width='2.5' stroke-dasharray='4 3'/%3E%3Ccircle cx='16' cy='16' r='6.5' fill='%23fffdf6'/%3E%3Cpath d='M16 11.2c-1.7 2.3-4 3.6-4 5.7 0 1.3 1 2.1 2.1 2.1.6 0 1.1-.3 1.5-.7-.1 1-.5 1.7-1.2 2.3h3.2c-.7-.6-1.1-1.3-1.2-2.3.4.4.9.7 1.5.7 1.1 0 2.1-.8 2.1-2.1 0-2.1-2.3-3.4-4-5.7z' fill='%231c1c22'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="../caxeta/cartas.css">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header class="topo">
+  <a class="voltar" href="../index.html" aria-label="Voltar para os jogos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Jogos</a>
+  <div class="marca">PÔQUER</div>
+  <div class="topo-dir">
+    <div class="topo-info" id="topo-info"></div>
+    <button class="botao-icone" id="b-painel" aria-label="Abrir o painel de ensino" title="Painel de ensino" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5C6.5 5 9.5 5 12 6.5 14.5 5 17.5 5 20 6.5V19c-2.5-1.5-5.5-1.5-8 0-2.5-1.5-5.5-1.5-8 0z M12 6.5V19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+    <button class="botao-icone" id="b-menu" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+</header>
+
+<main id="inicio" class="tela">
+  <section class="heroi">
+    <div class="leque-capa" id="leque-capa" aria-hidden="true"></div>
+    <h1>PÔQUER</h1>
+    <p class="subtitulo">Texas Hold'em contra os bots, com aula junto.</p>
+    <div id="continuar"></div>
+    <button class="botao botao-fantasma botao-aprender" id="b-como">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5C6.5 5 9.5 5 12 6.5 14.5 5 17.5 5 20 6.5V19c-2.5-1.5-5.5-1.5-8 0-2.5-1.5-5.5-1.5-8 0z M12 6.5V19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      Nunca jogou? Comece por aqui
+    </button>
+  </section>
+  <section class="painel preparo" aria-label="Nova partida">
+    <h2>Nova partida</h2>
+    <div class="campo"><span class="rotulo-campo">Mesa</span><div class="modos" id="estruturas" role="radiogroup"></div></div>
+    <div class="campo" id="campo-ritmo"><span class="rotulo-campo">Os blinds sobem</span><div class="segmentos" id="ritmos" role="radiogroup"></div></div>
+    <div class="campo"><span class="rotulo-campo">Adversários</span><div class="segmentos" id="qtd" role="radiogroup"></div></div>
+    <div class="adversarios" id="jogadores"></div>
+    <div class="campo linha"><label class="rotulo-campo" for="meu-nome">Seu nome</label><input class="entrada" id="meu-nome" maxlength="14" autocomplete="off"></div>
+    <label class="chave"><input type="checkbox" id="aprendiz"><span class="chave-corpo"><b>Modo aprendiz</b><small>Um painel ao lado da mesa explica cada etapa, mostra a sua mão, o que ainda pode vir e o jeito de jogar de cada adversário.</small></span></label>
+    <label class="chave"><input type="checkbox" id="dicas"><span class="chave-corpo"><b>Dicas</b><small>Mostra a sua chance de ganhar a mão e sugere o lance, explicando o porquê.</small></span></label>
+    <button class="botao botao-ouro botao-grande" id="b-comecar">Começar partida</button>
+    <div class="links"><button class="botao-texto" id="b-regras">Regras e como jogar</button><button class="botao-texto" id="b-numeros">Seus números</button></div>
+  </section>
+</main>
+
+<main id="mesa" class="tela" hidden>
+  <div class="jogo">
+    <div class="feltro" id="feltro">
+      <div class="trilho" aria-hidden="true"></div>
+      <div class="info-mesa" id="info-mesa"></div>
+      <div class="centro" id="centro">
+        <div class="pote" id="pote"></div>
+        <div class="comunitarias" id="comunitarias" aria-label="Cartas da mesa"></div>
+        <div class="rua-nome" id="rua-nome"></div>
+      </div>
+      <div class="apostas" id="apostas" aria-hidden="true"></div>
+      <div class="lugares" id="lugares"></div>
+      <div class="botao-dealer" id="botao-dealer" title="Botão: quem dá as cartas. Fala por último depois do flop.">D</div>
+      <div class="grito" id="grito" aria-live="assertive"></div>
+      <div class="faixa" id="faixa" hidden></div>
+    </div>
+    <div class="minha" id="minha">
+      <div class="eu" id="eu"></div>
+      <div class="miolo">
+        <div class="aviso" id="aviso" aria-live="polite"></div>
+        <div class="mao" id="mao" aria-label="Suas cartas"></div>
+        <div class="minha-mao" id="minha-mao"></div>
+      </div>
+      <div class="acoes" id="acoes">
+        <div class="linha-acoes">
+          <button class="botao botao-desiste" id="b-desiste" title="Desistir (D): larga a mão e perde o que já apostou.">Desistir</button>
+          <button class="botao botao-paga" id="b-paga" title="Mesa ou pagar (M)">Mesa</button>
+          <button class="botao botao-aumenta" id="b-aumenta" title="Apostar ou aumentar (A)">Apostar</button>
+        </div>
+        <div class="linha-valor" id="linha-valor">
+          <div class="atalhos" id="atalhos"></div>
+          <div class="regua"><button class="botao-icone mini" id="b-menos" aria-label="Diminuir a aposta">−</button><input type="range" id="valor" aria-label="Valor da aposta"><button class="botao-icone mini" id="b-mais" aria-label="Aumentar a aposta">+</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="aula" id="aula" aria-label="Painel de ensino"></aside>
+</main>
+
+<div class="camada" id="camada" hidden></div>
+<div class="voos" id="voos" aria-hidden="true"></div>
+
+<script src="../sinal.js"></script>
+<script src="../caxeta/regras.js"></script>
+<script src="../caxeta/figuras.js"></script>
+<script src="../caxeta/desenho.js"></script>
+<script src="../caxeta/som.js"></script>
+<script src="motor.js"></script>
+<script src="bots.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

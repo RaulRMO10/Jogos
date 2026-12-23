@@ -23,6 +23,11 @@
   $('p-truco').textContent = t?.partidas ? `${n(t.vitorias, 'vitória', 'vitórias')} em ${n(t.partidas, 'partida', 'partidas')} de truco.` : 'Contra bots que pedem truco e blefam.';
   if (truco && truco.campeao === null && truco.mao) $('b-truco').textContent = 'Continuar partida';
 
+  const pk = ler('poquer.numeros.v1'), poquer = ler('poquer.partida.v1');
+  $('p-poquer').textContent = pk?.torneios ? `${n(pk.vitorias, 'torneio ganho', 'torneios ganhos')} de ${n(pk.torneios, 'jogado', 'jogados')}.`
+    : pk?.maos ? `${n(pk.maos, 'mão jogada', 'mãos jogadas')} de pôquer.` : 'Nunca jogou? O jogo ensina enquanto você joga.';
+  if (poquer && poquer.campeao === null && poquer.mao) $('b-poquer').textContent = 'Continuar partida';
+
   const pc = ler('paciencia.numeros.v2') || {}, paciencia = ler('paciencia.jogo.v2');
   const pcJogos = [1, 3].reduce((s, k) => s + (pc[k]?.jogos || 0), 0), pcVitorias = [1, 3].reduce((s, k) => s + (pc[k]?.vitorias || 0), 0);
   $('p-paciencia').textContent = pcJogos ? `${n(pcVitorias, 'vitória', 'vitórias')} em ${n(pcJogos, 'jogo', 'jogos')} de paciência.` : 'Arraste, clique, desfaça e peça dica.';
