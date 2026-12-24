@@ -8,8 +8,8 @@ class Tabuleiro {
     this.cor = 'w'; this.quem = null; this.fen = ''; this.sel = null; this.pecas = new Map();
     raiz.classList.add('tabuleiro');
     raiz.innerHTML = `<div class="tb-casas" role="group" aria-label="Tabuleiro"></div><div class="tb-pecas" aria-hidden="true"></div>
-      <svg class="tb-setas" viewBox="0 0 8 8" aria-hidden="true"></svg><div class="tb-promo" hidden></div>`;
-    [this.elCasas, this.elPecas, this.elSetas, this.elPromo] = raiz.children;
+      <svg class="tb-setas" viewBox="0 0 8 8" aria-hidden="true"></svg><div class="tb-promo" hidden></div><div class="tb-capa" hidden></div>`;
+    [this.elCasas, this.elPecas, this.elSetas, this.elPromo, this.elCapa] = raiz.children;
     this.raiz = raiz; this.casas = {};
     for (let i = 0; i < 64; i++) { const b = document.createElement('button'); b.type = 'button'; b.className = 'casa'; b.tabIndex = -1; this.elCasas.append(b); }
     this.arrumaCasas();
@@ -72,7 +72,8 @@ class Tabuleiro {
   rotula() {
     for (const [c, b] of Object.entries(this.casas)) {
       const p = this.jogo.get(c);
-      b.setAttribute('aria-label', c + (p ? `, ${Analise.NOME[p.type]} ${p.color === 'w' ? 'claro' : 'escuro'}` : ', vazia'));
+      const rot = c + (p ? `, ${Analise.NOME[p.type]} ${p.color === 'w' ? 'claro' : 'escuro'}` : ', vazia');
+      if (b.getAttribute('aria-label') !== rot) b.setAttribute('aria-label', rot);
       b.classList.toggle('pegavel', !!this.legais?.some(m => m.from === c));
     }
   }
@@ -103,6 +104,13 @@ class Tabuleiro {
     sobra.forEach(x => this.some(x.el, anima && this.fen ? (x.c === para || !pulo ? chega * 0.62 : 0) : -1));
     return chega;
   }
+  // Resolve quando nenhuma peça está andando nem na mão (no máximo 1,5 s): contas pesadas esperam por isso.
+  ocioso() {
+    return new Promise(ok => {
+      const t0 = performance.now(), ve = () => (!this.arr && ![...this.pecas.values()].some(el => el.vai)) || performance.now() - t0 > 1500 ? ok() : requestAnimationFrame(ve);
+      ve();
+    });
+  }
   duracao(a, b, p) { const [x, y] = this.xy(a), [u, v] = this.xy(b); return Math.min(430, 165 + 52 * Math.hypot(x - u, y - v) + (p[1] === 'n' ? 50 : 0)); }
   // Em quantos segundos o lance toca a casa: o som espera por isso.
   chegada(de, para) { const el = this.pecas.get(de); return CALMO.matches || this.solto === para || !el ? 0 : (this.duracao(de, para, el.dataset.p) * 0.8) / 1000; }
@@ -121,7 +129,8 @@ class Tabuleiro {
   poe(el, x, y, { dur = 0, atraso = 0, salto = 0 } = {}) {
     if (el.xy && el.xy[0] === x && el.xy[1] === y) return 0;
     const de = el.xy && this.onde(el), em = v => `translate(${v[0] * 100}%, ${v[1] * 100}%)`;
-    el.vai?.cancel(); el.vai = null; el.getAnimations({ subtree: true }).forEach(a => a.cancel());
+    // Cancela as animações desta peça (guardadas nela: perguntar ao navegador por elas forçava recalcular a página toda).
+    el.vai?.cancel(); el.vai = null; el.saltos?.forEach(a => a.cancel()); el.saltos = null;
     el.xy = [x, y]; el.style.transform = em(el.xy); el.style.zIndex = Math.round(y) + 1;
     if (!de || !dur || CALMO.matches) return 0;
     el.style.zIndex = 20;
@@ -129,12 +138,12 @@ class Tabuleiro {
     const a = (el.vai = el.animate([{ transform: em(de) }, { transform: em(el.xy) }], { ...tempo, easing: 'cubic-bezier(.32,.06,.18,1)' }));
     a.onfinish = () => { if (el.vai === a) { el.vai = null; el.style.zIndex = Math.round(el.xy[1]) + 1; } };
     if (salto) {
-      el.lastChild.animate([{ transform: 'none', easing: 'cubic-bezier(.3,.6,.5,1)' }, { transform: `translateY(${-salto * 100}%) scale(${1 + salto * 0.2})`, offset: 0.42, easing: 'cubic-bezier(.5,0,.6,.7)' }, { transform: 'none' }], tempo);
-      el.firstChild.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${salto * 34}%, ${salto * 16}%) scale(${1 + salto * 0.5})`, opacity: 1 - salto, offset: 0.42 }, { transform: 'none', opacity: 1 }], tempo);
+      el.saltos = [el.lastChild.animate([{ transform: 'none', easing: 'cubic-bezier(.3,.6,.5,1)' }, { transform: `translateY(${-salto * 100}%) scale(${1 + salto * 0.2})`, offset: 0.42, easing: 'cubic-bezier(.5,0,.6,.7)' }, { transform: 'none' }], tempo),
+      el.firstChild.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${salto * 34}%, ${salto * 16}%) scale(${1 + salto * 0.5})`, opacity: 1 - salto, offset: 0.42 }, { transform: 'none', opacity: 1 }], tempo)];
     }
     return dur + atraso;
   }
-  surge(el) { if (!CALMO.matches) el.lastChild.animate([{ opacity: 0, transform: 'scale(.82)' }, { opacity: 1, transform: 'none' }], { duration: 190, easing: 'ease-out' }); }
+  surge(el) { if (!CALMO.matches) (el.saltos ||= []).push(el.lastChild.animate([{ opacity: 0, transform: 'scale(.82)' }, { opacity: 1, transform: 'none' }], { duration: 190, easing: 'ease-out' })); }
   // A capturada espera a outra encostar e só então sai.
   some(el, atraso) {
     delete el.dataset.p; el.style.zIndex = 0;
@@ -160,7 +169,8 @@ class Tabuleiro {
       b.classList.toggle('sel', c === this.sel);
       const alvo = this.mostraDicas !== false && this.sel && this.legais.some(m => m.from === this.sel && m.to === c);
       b.classList.toggle('alvo', !!alvo && !this.jogo.get(c)); b.classList.toggle('alvo-cheio', !!alvo && !!this.jogo.get(c));
-      b.dataset.marca = this.marcas[c] || '';
+      const m = this.marcas[c] || '';
+      if (b.dataset.marca !== m) b.dataset.marca = m;
     }
   }
   marcar(m) { this.marcas = m || {}; this.pinta(); }
@@ -176,8 +186,8 @@ class Tabuleiro {
   }
 
   // ---------- mouse e toque ----------
-  casaEm(e) {
-    const r = this.elCasas.getBoundingClientRect(), x = Math.floor(((e.clientX - r.left) / r.width) * 8), y = Math.floor(((e.clientY - r.top) / r.height) * 8);
+  casaEm(e, r = this.elCasas.getBoundingClientRect()) {
+    const x = Math.floor(((e.clientX - r.left) / r.width) * 8), y = Math.floor(((e.clientY - r.top) / r.height) * 8);
     return x >= 0 && x < 8 && y >= 0 && y < 8 ? this.nome(x, y) : null;
   }
   pega(e) {
@@ -190,7 +200,7 @@ class Tabuleiro {
       const ja = this.sel === c, el = this.pecas.get(c);
       this.sel = c; this.pinta();
       this.arr = { de: c, el, x: e.clientX, y: e.clientY, id: e.pointerId, ja, caixa: this.elCasas.getBoundingClientRect() };
-      el.classList.add('naMao'); el.classList.toggle('dedo', e.pointerType === 'touch');
+      el.classList.add('naMao'); el.classList.toggle('dedo', e.pointerType === 'touch'); this.elCapa.hidden = false;
     } else if (this.sel) { this.sel = null; this.pinta(); }
   }
   move(e) {
@@ -207,7 +217,7 @@ class Tabuleiro {
       a.el.xy = [(a.ex - a.caixa.left) / t - 0.5, (a.ey - a.caixa.top) / t - 0.5];
       a.el.style.transform = `translate(${a.el.xy[0] * 100}%, ${a.el.xy[1] * 100}%)`;
     });
-    const c = this.casaEm(e);
+    const c = this.casaEm(e, a.caixa);
     if (c !== a.sobre) { this.casas[a.sobre]?.classList.remove('sobre'); a.sobre = c; if (this.legais.some(m => m.from === a.de && m.to === c)) this.casas[c].classList.add('sobre'); }
   }
   solta(e) {
@@ -225,7 +235,7 @@ class Tabuleiro {
   largaArraste(fica) {
     const a = this.arr;
     if (!a) return;
-    this.arr = null; cancelAnimationFrame(a.quadro); a.el.classList.remove('voando', 'naMao', 'dedo'); this.casas[a.sobre]?.classList.remove('sobre');
+    this.arr = null; cancelAnimationFrame(a.quadro); a.el.classList.remove('voando', 'naMao', 'dedo'); this.casas[a.sobre]?.classList.remove('sobre'); this.elCapa.hidden = true;
     if (!fica) this.poe(a.el, ...this.xy(a.de), { dur: 210, salto: 0.05 });
   }
   async joga(de, para) {

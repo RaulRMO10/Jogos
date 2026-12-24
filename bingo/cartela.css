@@ -20,16 +20,19 @@ button.n:active { translate: 0 1px; }
 .n.marcada::after { content: ""; position: absolute; inset: 8%; border-radius: 47% 53% 50% 50%; background: radial-gradient(circle at 38% 32%, color-mix(in srgb, var(--marca) 55%, #fff) 0, var(--marca) 62%, color-mix(in srgb, var(--marca) 80%, #000) 100%); opacity: .8; rotate: var(--g); mix-blend-mode: multiply; animation: carimbo .34s cubic-bezier(.3, 1.6, .5, 1); pointer-events: none; }
 .n.marcada { color: #1b1320; }
 @keyframes carimbo { from { scale: 1.7; opacity: 0; } }
-.n.linha { border-color: #ffb800; box-shadow: 0 0 0 2px #ffc21a, 0 0 16px 3px rgb(255 194 26 / .75); z-index: 1; animation: acender .8s ease-in-out infinite alternate; }
-@keyframes acender { to { box-shadow: 0 0 0 3px #ffd34d, 0 0 26px 6px rgb(255 194 26 / .9); } }
+.n.linha { border-color: #ffb800; box-shadow: 0 0 0 2px #ffc21a, 0 0 16px 3px rgb(255 194 26 / .75); z-index: 1; }
+/* Os brilhos que pulsam mexem só na opacidade de uma camada por cima: a placa de vídeo faz sozinha, sem redesenhar a cartela. */
+.n.linha::before, .n.agora::before { content: ""; position: absolute; inset: -2px; border-radius: inherit; opacity: 0; pointer-events: none; animation: brilhar .8s ease-in-out infinite alternate; }
+.n.linha::before { box-shadow: 0 0 0 3px #ffd34d, 0 0 26px 6px rgb(255 194 26 / .9); }
+@keyframes brilhar { to { opacity: 1; } }
 /* Já saiu e ainda não foi marcado: um fundinho da cor da coluna. A bola que acabou de sair pisca. */
 .n.saiu { background: color-mix(in srgb, var(--c) 14%, #fff); border-color: color-mix(in srgb, var(--c) 55%, #eee3cd); }
-.n.agora { z-index: 1; border-color: var(--c); animation: chamar-n .6s ease-in-out infinite alternate; }
-@keyframes chamar-n { to { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 45%, transparent), 0 0 14px color-mix(in srgb, var(--c) 65%, transparent); } }
+.n.agora { z-index: 1; border-color: var(--c); }
+.n.agora::before { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 45%, transparent), 0 0 14px color-mix(in srgb, var(--c) 65%, transparent); animation-duration: .6s; }
 /* O selo de quanto falta, em cima de cada cartela. */
 .uma { position: relative; }
 .falta { position: absolute; z-index: 2; top: -9px; right: 10px; padding: 2px 9px; border-radius: 10px; background: #4a2380; color: #fff; font: 600 12px/1.4 Fredoka, sans-serif; letter-spacing: .02em; box-shadow: 0 3px 8px rgb(0 0 0 / .35); pointer-events: none; }
-.falta.quente { background: #e5484d; animation: quente .7s ease-in-out infinite alternate; }
+.falta.quente { background: #e5484d; box-shadow: 0 0 0 3px rgb(229 72 77 / .3), 0 3px 10px rgb(0 0 0 / .4); animation: quente .7s ease-in-out infinite alternate; }
 .falta.fechou { background: #ffc21a; color: #3a2600; }
-@keyframes quente { to { scale: 1.08; box-shadow: 0 0 0 3px rgb(229 72 77 / .3), 0 3px 10px rgb(0 0 0 / .4); } }
-@media (prefers-reduced-motion: reduce) { .n.marcada::after, .n.linha, .n.agora, .falta.quente { animation: none; } }
+@keyframes quente { to { scale: 1.08; } }
+@media (prefers-reduced-motion: reduce) { .n.marcada::after, .n.linha::before, .n.agora::before, .falta.quente { animation: none; } .n.linha::before, .n.agora::before { opacity: 1; } }

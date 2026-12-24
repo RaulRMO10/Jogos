@@ -20,7 +20,7 @@
   const ICONE_ROBO = '<svg viewBox="0 0 24 24"><path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.5 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM9 15.5h6v1.5H9zM1 10h2v5H1zm20 0h2v5h-2z"/></svg>';
   const ICONE_PC = '<svg viewBox="0 0 24 24"><path d="M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H7v-2h3v-2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h16V6z"/></svg>';
 
-  const PADRAO = { v: 1, codigo: '', chave: '', modo: 75, ritmo: 8, bots: 2, noPC: 0, voz: true, som: true, pcAuto: true, fase: 'sala', jogadores: {}, rodada: null, placar: {} };
+  const PADRAO = { v: 1, codigo: '', chave: '', modo: 75, ritmo: 8, bots: 2, noPC: 0, voz: true, som: true, pcAuto: true, quina: true, cheias: 1, fase: 'sala', jogadores: {}, rodada: null, placar: {} };
   let M = { ...PADRAO, ...guarda.ler('mesa', {}) };
   if (M.v !== 1) M = { ...PADRAO };
   const salvar = () => guarda.gravar('mesa', M);
@@ -51,12 +51,16 @@
     } else delete M.jogadores.pc;
   }
 
+  // As regras da rodada (ou as escolhidas para a próxima) e as cartelas de alguém que já levaram uma cartela cheia.
+  const regrasDa = r => r?.regras || { quina: M.quina, cheias: M.cheias };
+  const ganhas = (r, id) => new Set((r?.ganhadores[1] || []).filter(q => q.id === id).map(q => q.cartela));
+
   // Quantos números faltam para o prêmio que está valendo (a melhor cartela do jogador).
   function falta(j) {
     const r = M.rodada;
     if (!r) return 99;
-    const saiu = new Set(r.bolas), k = r.etapa ? 'cheia' : 'quina';
-    return Math.min(...j.cartelas.map(c => Bingo.falta(c, saiu)[k]));
+    const saiu = new Set(r.bolas), k = r.etapa ? 'cheia' : 'quina', g = r.etapa ? ganhas(r, j.id) : new Set();
+    return Math.min(...j.cartelas.filter(c => !g.has(c.id)).map(c => Bingo.falta(c, saiu)[k]));
   }
 
   // ---------- a sala na rede ----------
@@ -115,12 +119,26 @@
       render();
     } else if (m.tipo === 'entrou') {
       const j = M.jogadores[m.id];
-      if (j) { j.online = true; enviarPara(m.id); render(); }
+      if (j) {
+        j.online = true; enviarPara(m.id); render();
+        clearTimeout(quedas[m.id]); delete quedas[m.id];
+        if (avisouQueda.delete(m.id) && M.fase === 'jogo') aviso(`${j.nome} voltou para a mesa`);
+      }
     } else if (m.tipo === 'saiu') {
       const j = M.jogadores[m.id];
-      if (j) { j.online = false; render(); }
+      if (j) {
+        j.online = false; render();
+        // Offline no meio da rodada, ela não ganha (o grito não chega); quando voltar, as cartelas voltam marcadas.
+        // Uma piscada na conexão não vira aviso: só depois de uns segundos fora.
+        clearTimeout(quedas[m.id]);
+        quedas[m.id] = setTimeout(() => {
+          delete quedas[m.id];
+          if (M.jogadores[m.id] && !M.jogadores[m.id].online && M.fase === 'jogo') { avisouQueda.add(m.id); aviso(`${j.nome} ficou offline: não ganha até voltar`); }
+        }, 4000);
+      }
     } else if (m.tipo === 'msg') tratar(m.de, m.msg || {});
   }
+  const quedas = {}, avisouQueda = new Set();
 
   function tratar(id, msg) {
     if (msg.t === 'oi') {
@@ -145,12 +163,15 @@
     const j = M.jogadores[id], r = M.rodada;
     return {
       t: 'estado', sala: M.codigo, modo: M.modo, fase: M.fase, rodada: r?.id || null, bolas: r?.bolas || [], etapa: r ? r.etapa : 0, pausado,
+      regras: regrasDa(r), feitas: r?.feitas || 0, ultimos: r ? r.ganhadores[1].filter(q => q.ordem === r.feitas).map(q => nomeDe(q.id)) : [],
       conf: r?.conf ? { etapa: r.conf.etapa, nomes: r.conf.quem.map(q => nomeDe(q.id)), minha: r.conf.quem.find(q => q.id === id) || null } : null,
       ganhadores: r ? r.ganhadores.map(l => l.map(q => nomeDe(q.id))) : [[], []],
       eu: {
         nome: j.nome, cor: j.cor, cartelas: j.cartelas, espera: r ? Math.max(0, (j.espera || 0) - r.bolas.length) : 0,
         // Os prêmios que ele levou nesta rodada, com a cartela e a linha que fechou (para acender no celular).
-        premios: r ? r.ganhadores.map(l => l.find(q => q.id === id) || null) : [null, null],
+        premios: r ? r.ganhadores.map(l => l.findLast(q => q.id === id) || null) : [null, null],
+        // As cartelas que já levaram uma cartela cheia (quando vale mais de uma): não valem de novo.
+        ganhas: r ? [...ganhas(r, id)] : [],
       },
       gente: lista().map(x => ({ nome: x.nome, cor: x.cor, tipo: x.tipo, online: x.online, n: x.cartelas.length })),
     };
@@ -202,14 +223,24 @@
   const falaDa = n => (M.modo === 75 ? `${LETRA_FALADA[Bingo.letra(n, 75)]}, ${n}` : n < 10 ? `${n}` : `${n}. ${[...String(n)].join(', ')}`);
 
   // ---------- o globo ----------
-  // Um tambor de arame que gira com as bolas dentro. As bolas caem, batem e são levadas pela parede.
+  // O globo de verdade é o 3D (globo3d.js): acrílico, latão e as bolas com física. Sem WebGL, fica o desenho 2D abaixo:
+  // um tambor de arame que gira com as bolas dentro. As bolas caem, batem e são levadas pela parede.
   // Quando ele para, uma bola desce pela bica, cai na bandeja, quica e mostra o número.
-  const globo = (() => {
-    const cv = $('globo'), g = cv.getContext('2d'), W = cv.width, H = cv.height, cx = W / 2, cy = H * 0.375, R = W * 0.325, rb = W * 0.036;
+  const globo = window.Globo3D?.criar($('globo'), {
+    cor: n => Bingo.cor(n, M.modo),
+    letra: n => (M.modo === 75 ? Bingo.letra(n, 75) : ''),
+    todos: () => Bingo.faixa(1, M.modo),
+    calmo: () => calmo.matches,
+    visivel: () => !$('jogo').hidden,
+  }) || globo2D();
+  function globo2D() {
+    const cv = $('globo'), g = cv.getContext('2d'), ctx = g, W = cv.width, H = cv.height, cx = W / 2, cy = H * 0.375, R = W * 0.325, rb = W * 0.036;
     const baseY = H * 0.905, aroY = H * 0.872, aroX = rb * 3.1, rf = rb * 1.75, pouso = baseY - 7 - rf, bica = cy + R - rb;
     // Parado entre um sorteio e outro: só gira quando alguém clica (ou quando chega a hora, no sorteio automático).
     let ang = 0, vel = 0, alvo = 0, bolas = [], antes = performance.now(), saindo = null, tremor = 0;
     function encher(qtd) {
+      if (Array.isArray(qtd)) qtd = qtd.length;
+      acordar();
       bolas = Array.from({ length: Math.min(qtd, 30) }, () => {
         const n = 1 + Bingo.sorte(M.modo), a = Math.random() * Math.PI * 2, d = Math.random() * R * 0.55;
         return { x: cx + Math.cos(a) * d, y: cy + Math.sin(a) * d, vx: 0, vy: 0, c: Bingo.cor(n, M.modo) };
@@ -258,7 +289,7 @@
         }
       } else if (s.t > 0.22) s.fim?.();
     }
-    const pintaBola = (x, y, c, r = rb, n = 0) => {
+    const pintaBola = (x, y, c, r = rb, n = 0, g = ctx) => {
       const gr = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
       gr.addColorStop(0, '#fff'); gr.addColorStop(0.25, c); gr.addColorStop(1, '#00000099');
       g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
@@ -269,6 +300,18 @@
         g.fillText(n, x + r * 0.05, y + r * 0.09);
       }
     };
+    function brilho(x, y, r, c) {
+      const gl = g.createRadialGradient(x, y, r * 0.7, x, y, r + 24);
+      gl.addColorStop(0, c); gl.addColorStop(1, /^#[0-9a-f]{6}$/i.test(c) ? c + '00' : 'rgba(0,0,0,0)');
+      g.fillStyle = gl; g.beginPath(); g.arc(x, y, r + 24, 0, Math.PI * 2); g.fill();
+    }
+    // As bolas do tambor têm sempre o mesmo tamanho: cada cor é pintada uma vez numa folha e depois só copiada (bem mais leve a cada quadro).
+    const folhas = new Map(), lado = Math.ceil(rb * 2 + 4);
+    function folha(c) {
+      let f = folhas.get(c);
+      if (!f) { f = document.createElement('canvas'); f.width = f.height = lado; pintaBola(lado / 2, lado / 2, c, rb, 0, f.getContext('2d')); folhas.set(c, f); }
+      return f;
+    }
     // A bandeja de madeira onde a bola cai: o fundo antes da bola, a frente depois (a bola fica dentro).
     function bandeja(frente) {
       if (!frente) {
@@ -299,7 +342,7 @@
       const fundo = g.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
       fundo.addColorStop(0, 'rgba(120,90,200,.35)'); fundo.addColorStop(1, 'rgba(20,10,50,.55)');
       g.fillStyle = fundo; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
-      for (const b of bolas) pintaBola(b.x, b.y, b.c);
+      for (const b of bolas) g.drawImage(folha(b.c), b.x - lado / 2, b.y - lado / 2);
       // Os arames girando.
       g.strokeStyle = 'rgba(255, 214, 120, .55)'; g.lineWidth = 3;
       for (let k = 0; k < 12; k++) { const a = ang + (k * Math.PI) / 6; g.beginPath(); g.moveTo(cx + Math.cos(a) * R * 0.14, cy + Math.sin(a) * R * 0.14); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke(); }
@@ -320,27 +363,36 @@
       // A bandeja, e a bola sorteada por cima de tudo (ela vem para a frente).
       bandeja(false);
       if (saindo) {
-        g.save();
-        if (saindo.fase === 'vai') { g.shadowColor = saindo.c; g.shadowBlur = 26; }
+        // O brilho em volta da bola que desce é um degradê (sombra borrada no canvas custa caro a cada quadro e engasgava a primeira bola).
+        if (saindo.fase === 'vai') brilho(saindo.x, saindo.y, saindo.r, saindo.c);
         pintaBola(saindo.x, saindo.y, saindo.c, saindo.r, saindo.fase === 'vai' ? 0 : saindo.n);
-        g.restore();
       }
       bandeja(true);
       g.restore();
     }
+    // Parado (as bolas já assentaram), o globo não é redesenhado: o quadro fica livre para o resto da tela.
+    let ativoAte = 0, visivel = false, aquecido = false;
+    const acordar = (ms = 3200) => { ativoAte = Math.max(ativoAte, performance.now() + ms); };
     const quadro = agora => {
       const dt = Math.min(0.033, (agora - antes) / 1000);
       antes = agora;
-      if (!$('jogo').hidden) { passo(dt); desenhar(); }
+      const ve = !$('jogo').hidden;
+      if (ve && (agora < ativoAte || saindo || !visivel)) {
+        passo(dt); desenhar();
+        // Na primeira vez, uma bola com número (quase invisível): o navegador já prepara o desenho do número, que antes engasgava a primeira queda.
+        if (!aquecido) { aquecido = true; g.save(); g.globalAlpha = 0.01; brilho(cx, pouso, rf, '#2d7be0'); pintaBola(cx, pouso, '#2d7be0', rf, 75); g.restore(); }
+      }
+      visivel = ve;
       requestAnimationFrame(quadro);
     };
     requestAnimationFrame(quadro);
     return {
       encher,
       // A manivela dá o tranco, o tambor dispara e vai freando sozinho.
-      girar(ms) { alvo = 14; tremor = 7; setTimeout(() => { alvo = 0; }, Math.max(200, ms - 320)); },
+      girar(ms) { acordar(ms + 4000); alvo = 14; tremor = 7; setTimeout(() => { alvo = 0; }, Math.max(200, ms - 320)); },
       // A bola mais perto da bica desce, cai na bandeja e quica. Resolve com onde ela parou (na página) e o tamanho dela.
       soltar(n, aoBater) {
+        acordar();
         let k = -1, perto = Infinity;
         bolas.forEach((b, i) => { const d = Math.hypot(b.x - cx, b.y - (cy + R)); if (d < perto) { perto = d; k = i; } });
         const b = k >= 0 ? bolas.splice(k, 1)[0] : { x: cx, y: cy + R * 0.4, c: Bingo.cor(n, M.modo) };
@@ -362,9 +414,9 @@
         });
       },
       // A bola sai da bandeja (vai para o placar).
-      levar() { saindo = null; },
+      levar() { saindo = null; acordar(1500); },
     };
-  })();
+  }
 
   // ---------- desenhar a rodada ----------
   const bolaHtml = (n, t) => `<div class="bola" style="--c:${Bingo.cor(n, M.modo)}${t ? `;--t:${t}px` : ''}"><span>${M.modo === 75 ? `<small>${Bingo.letra(n, 75)}</small>` : ''}${n}</span></div>`;
@@ -377,6 +429,11 @@
     const ult = M.rodada?.bolas.at(-1);
     if (ult) p.querySelector(`[data-n="${ult}"]`)?.classList.add('agora');
   }
+  // Antes da primeira bola: o navegador já deixa prontos o voo da bola, o painel aceso, a fileira e os carimbos.
+  function aquecer() {
+    const n = M.modo === 75 ? 7 : 12;
+    Bingo.aquecer(M.modo, `<div class="bola-vez" style="rotate:-30deg">${bolaHtml(n)}</div><ol class="ultimas"><li class="nova">${bolaHtml(n + 20)}</li></ol><div class="painel p${M.modo}" style="width:120px"><div class="fila"><span class="bn saiu agora" style="--c:${Bingo.cor(n, M.modo)}">${n}</span><span class="bn saiu" style="--c:${Bingo.cor(n + 20, M.modo)}">${n + 20}</span></div></div><ul class="gente" style="width:300px"><li class="novo"><span class="por">por uma!</span><span class="por duas">por duas</span></li></ul><button class="gritar pronto" tabindex="-1">Bingo!</button>`);
+  }
   function marcarPainel(n) {
     const p = $('painel');
     p.querySelector('.agora')?.classList.remove('agora');
@@ -385,13 +442,14 @@
   }
   function renderUltimas() {
     const b = M.rodada?.bolas || [];
-    $('ultimas').innerHTML = b.slice(-6, -1).reverse().map(n => `<li>${bolaHtml(n)}</li>`).join('');
+    Bingo.ultimas($('ultimas'), b.slice(-6, -1).reverse(), n => bolaHtml(n));
     $('contagem').textContent = `${b.length} de ${M.modo} bolas`;
   }
   function renderPremio() {
-    const r = M.rodada, et = r ? r.etapa : 0, p = Bingo.PREMIOS[et];
+    const r = M.rodada, et = r ? r.etapa : 0, p = Bingo.PREMIOS[et], { cheias } = regrasDa(r);
     $('premio').className = 'premio' + (et ? ' cheia' : '');
-    $('premio').innerHTML = `Valendo <b>${p.nome}</b> <span>(${p.explica})</span>`;
+    const qual = et && cheias !== 1 ? `${(r?.feitas || 0) + 1}º prêmio${cheias ? ` de ${cheias}` : ''}` : p.explica;
+    $('premio').innerHTML = `Valendo <b>${p.nome}</b> <span>(${qual})</span>`;
     $('pc-gritar').textContent = p.grito;
   }
 
@@ -412,17 +470,37 @@
 
   function linhaGente(j, naSala) {
     const avatar = j.tipo === 'robo' ? ICONE_ROBO : j.tipo === 'pc' ? ICONE_PC : esc(j.nome[0].toUpperCase());
-    const onde = j.tipo === 'robo' ? 'computador' : j.tipo === 'pc' ? 'neste PC' : j.online ? 'no celular' : 'saiu da sala';
+    const onde = j.tipo === 'robo' ? 'computador' : j.tipo === 'pc' ? 'neste PC' : j.online ? 'no celular' : 'offline';
     let selos = '';
     if (!naSala && M.fase === 'jogo') { const f = falta(j); if (f === 1) selos += '<span class="por">por uma!</span>'; else if (f === 2) selos += '<span class="por duas">por duas</span>'; }
     const p = M.placar[j.nome];
     if (p && (p.quinas || p.bingos)) selos += `<span class="pontos">${[p.quinas && e(p.quinas, 'quina', 'quinas'), p.bingos && e(p.bingos, 'bingo', 'bingos')].filter(Boolean).join(' · ')}</span>`;
     if (naSala && j.tipo === 'cel') selos += `<button class="tirar" data-tirar="${esc(j.id)}" title="Tirar da mesa" aria-label="Tirar ${esc(j.nome)} da mesa">×</button>`;
     const ganhou = M.rodada?.ganhadores.some(l => l.some(q => q.id === j.id));
-    return `<li class="${j.tipo}${j.tipo === 'cel' && !j.online ? ' fora' : ''}${ganhou ? ' ganhou' : ''}" style="--c:${j.cor}"><span class="avatar">${avatar}</span><b>${esc(j.nome)}</b><small>${onde} · ${e(j.cartelas.length, 'cartela', 'cartelas')}</small><span class="selos">${selos}</span></li>`;
+    return `<li data-id="${esc(j.id)}" class="${j.tipo}${j.tipo === 'cel' && !j.online ? ' fora' : ''}${ganhou ? ' ganhou' : ''}" style="--c:${j.cor}"><span class="avatar">${avatar}</span><b>${esc(j.nome)}</b><small>${onde} · ${e(j.cartelas.length, 'cartela', 'cartelas')}</small><span class="selos">${selos}</span></li>`;
   }
   function renderGente() {
-    $('gente').innerHTML = lista().map(j => linhaGente(j, false)).join('');
+    pintarLista($('gente'), lista().map(j => linhaGente(j, false)));
+  }
+  // Atualiza uma lista sem refazê-la: cada linha só muda se mudou, e só a linha nova entra animada.
+  function pintarLista(ul, htmls) {
+    const t = document.createElement('template');
+    t.innerHTML = htmls.join('');
+    for (const li of [...ul.children]) if (!li.dataset.id) li.remove(); // linhas sem dono (o "ninguém ainda") são refeitas
+    const velhas = new Map([...ul.children].map(li => [li.dataset.id, li]));
+    [...t.content.children].forEach((li, i) => {
+      const v = li.dataset.id && velhas.get(li.dataset.id);
+      let el = li;
+      if (v) {
+        velhas.delete(li.dataset.id); el = v;
+        const cls = li.className + (v.classList.contains('novo') ? ' novo' : '');
+        if (v.className !== cls) v.className = cls;
+        if (v.getAttribute('style') !== li.getAttribute('style')) v.setAttribute('style', li.getAttribute('style') || '');
+        if (v.innerHTML !== li.innerHTML) v.innerHTML = li.innerHTML;
+      } else if (li.dataset.id) li.classList.add('novo');
+      if (ul.children[i] !== el) ul.insertBefore(el, ul.children[i] || null);
+    });
+    for (const v of velhas.values()) v.remove();
   }
 
   // As cartelas de quem joga neste PC: desenhadas uma vez por rodada; depois só as marcas mudam (assim só o carimbo novo anima).
@@ -440,12 +518,13 @@
       $('minhas-cartelas').innerHTML = j.cartelas.map(c => `<div class="uma" style="--cor-jogador:${j.cor}"><span class="falta" hidden></span>${Bingo.desenhar(c, { toca: true })}</div>`).join('');
     }
     let pronto = false;
+    const g = et ? ganhas(r, 'pc') : new Set();
     for (const c of j.cartelas) {
       const el = $('minhas-cartelas').querySelector(`.cartela[data-id="${c.id}"]`);
       if (!el) continue;
       const marc = marcasPC(j, c, saiu);
-      if (Bingo.fechou(c, marc, et)) pronto = true;
-      Bingo.pintar(el, c, marc, { saiu, ult, viva, et });
+      if (!g.has(c.id) && Bingo.fechou(c, marc, et)) pronto = true;
+      Bingo.pintar(el, c, marc, { saiu, ult, viva, et, ganhou: g.has(c.id) });
     }
     const aguarda = Math.max(0, (j.espera || 0) - (M.rodada?.bolas.length || 0));
     $('pc-gritar').disabled = M.fase !== 'jogo' || aguarda > 0;
@@ -473,10 +552,11 @@
   function gritarPC() {
     const j = M.jogadores.pc, r = M.rodada;
     if (!j || M.fase !== 'jogo' || !r) return;
-    const et = r.conf ? r.conf.etapa : r.etapa, saiu = new Set(r.bolas);
-    if ((j.espera || 0) <= r.bolas.length && !j.cartelas.some(c => Bingo.fechou(c, marcasPC(j, c, saiu), et))) {
-      const c = j.cartelas.find(x => Bingo.fechou(x, new Set(x.nums.filter(n => n && saiu.has(n))), et));
-      if (!c) { aviso(`Ainda não fechou: ${Bingo.faltaTexto(Math.min(...j.cartelas.map(x => Bingo.falta(x, saiu)[et ? 'cheia' : 'quina'])))} na melhor cartela.`); return; }
+    const et = r.conf ? r.conf.etapa : r.etapa, saiu = new Set(r.bolas), g = et ? ganhas(r, 'pc') : new Set(), valem = j.cartelas.filter(c => !g.has(c.id));
+    if (!valem.length) { aviso('Todas as suas cartelas já ganharam nesta rodada.'); return; }
+    if ((j.espera || 0) <= r.bolas.length && !valem.some(c => Bingo.fechou(c, marcasPC(j, c, saiu), et))) {
+      const c = valem.find(x => Bingo.fechou(x, new Set(x.nums.filter(n => n && saiu.has(n))), et));
+      if (!c) { aviso(`Ainda não fechou: ${Bingo.faltaTexto(Math.min(...valem.map(x => Bingo.falta(x, saiu)[et ? 'cheia' : 'quina'])))} na melhor cartela.`); return; }
       j.marcas[c.id] = c.nums.filter(n => n && saiu.has(n));
     }
     gritou('pc', null);
@@ -486,12 +566,16 @@
   // ---------- antes da rodada ----------
   function montarAjustes() {
     $('o-modo').innerHTML = [75, 90].map(m => `<label title="Cartela ${Bingo.MODOS[m].cartela}"><input type="radio" name="modo" value="${m}" ${M.modo === m ? 'checked' : ''}><span>${Bingo.MODOS[m].nome}</span></label>`).join('');
+    $('o-quina').innerHTML = [[1, 'Vale'], [0, 'Não vale']].map(([v, t]) => `<label><input type="radio" name="quina" value="${v}" ${+M.quina === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
+    $('o-cheias').innerHTML = [[1, '1 prêmio'], [2, '2 prêmios'], [3, '3 prêmios'], [0, 'Até acabar']].map(([v, t]) => `<label title="${v ? `Os ${v === 1 ? 'primeiros' : v} a fechar a cartela ganham` : 'Cada cartela cheia é um prêmio, até acabarem as bolas'}"><input type="radio" name="cheias" value="${v}" ${M.cheias === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
     $('o-ritmo').innerHTML = RITMOS.map(([v, t]) => `<label><input type="radio" name="ritmo" value="${v}" ${M.ritmo === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
     const passo = (id, valor, max) => { $(id).innerHTML = `<button data-d="-1" aria-label="Menos" ${valor <= 0 ? 'disabled' : ''}>−</button><output>${valor}</output><button data-d="1" aria-label="Mais" ${valor >= max ? 'disabled' : ''}>+</button>`; };
     passo('o-bots', M.bots, ROBOS.length); passo('o-pc', M.noPC, MAX_CARTELAS);
   }
-  $('o-modo').addEventListener('change', ev => { M.modo = +ev.target.value; Object.values(M.jogadores).forEach(dar); salvar(); renderSala(); espalhar(); });
+  $('o-modo').addEventListener('change', ev => { M.modo = +ev.target.value; Object.values(M.jogadores).forEach(dar); salvar(); renderSala(); espalhar(); globo.preparar?.(); });
   $('o-ritmo').addEventListener('change', ev => { M.ritmo = +ev.target.value; salvar(); });
+  $('o-quina').addEventListener('change', ev => { M.quina = ev.target.value === '1'; salvar(); espalhar(); });
+  $('o-cheias').addEventListener('change', ev => { M.cheias = +ev.target.value; salvar(); espalhar(); });
   for (const [id, chave, max] of [['o-bots', 'bots', ROBOS.length], ['o-pc', 'noPC', MAX_CARTELAS]]) {
     $(id).addEventListener('click', ev => {
       const b = ev.target.closest('button');
@@ -510,7 +594,7 @@
   function renderSala() {
     const gente = lista();
     $('conta-gente').textContent = gente.length ? e(gente.length, 'jogador', 'jogadores') : '';
-    $('gente-sala').innerHTML = gente.map(j => linhaGente(j, true)).join('') || '<li class="vazia" style="display:block;background:none">Ninguém ainda. Aponte a câmera do celular para o código ao lado, ou ponha cartelas neste PC.</li>';
+    pintarLista($('gente-sala'), gente.length ? gente.map(j => linhaGente(j, true)) : ['<li class="vazia" style="display:block;background:none">Ninguém ainda. Aponte a câmera do celular para o código ao lado, ou ponha cartelas neste PC.</li>']);
     const ok = humanos().length > 0;
     $('b-comecar').disabled = !ok;
     $('aviso-sala').textContent = ok ? '' : 'Para começar, alguém precisa entrar pelo celular ou jogar deste PC.';
@@ -530,7 +614,7 @@
     montarPainel(); renderUltimas(); renderPremio(); renderGente(); renderMinhas();
     const ult = M.rodada?.bolas.at(-1);
     $('bola-vez').innerHTML = ult ? bolaHtml(ult) : '';
-    globo.encher(M.modo - (M.rodada?.bolas.length || 0));
+    globo.encher(Bingo.faixa(1, M.modo).filter(n => !(M.rodada?.bolas || []).includes(n)));
     $('b-pausa').hidden = !M.ritmo;
     $('b-pausa').textContent = pausado ? 'Continuar' : 'Pausar';
     $('b-sortear').disabled = M.fase !== 'jogo';
@@ -539,7 +623,8 @@
   function comecar() {
     if (!humanos().length) return;
     M.fase = 'jogo';
-    M.rodada = { id: Bingo.novoId(), bolas: [], etapa: 0, ganhadores: [[], []], conf: null };
+    // As regras valem para a rodada inteira: mudar os ajustes depois só vale na próxima.
+    M.rodada = { id: Bingo.novoId(), bolas: [], etapa: M.quina ? 0 : 1, ganhadores: [[], []], feitas: 0, conf: null, regras: { quina: M.quina, cheias: M.cheias } };
     for (const j of Object.values(M.jogadores)) { j.espera = 0; j.marcas = {}; j.agendado = ''; }
     pausado = false;
     salvar(); mostrarFase(); espalhar();
@@ -567,7 +652,7 @@
     clearTimeout(timer); $('b-sortear').classList.remove('contando');
     const resta = Bingo.faixa(1, M.modo).filter(n => !r.bolas.includes(n));
     if (!resta.length) { acabar(); return; }
-    const n = resta[Bingo.sorte(resta.length)];
+    let n = resta[Bingo.sorte(resta.length)];
     animando = true; $('b-sortear').disabled = true; $('globo').parentElement.classList.add('girando');
     const parar = () => { animando = false; $('b-sortear').disabled = M.fase !== 'jogo'; $('globo').parentElement.classList.remove('girando'); };
     // Os celulares giram o globinho deles junto; a bola chega quando cair aqui.
@@ -579,14 +664,18 @@
     const segue = () => M.rodada === r && M.fase === 'jogo' && !r.conf;
     if (!segue()) { parar(); return; }
     const de = await globo.soltar(n, forca => som('quique', forca));
+    // No globo 3D vale a bola que caiu de verdade pela portinha.
+    if (de?.n && resta.includes(de.n)) n = de.n;
     globo.levar();
     if (!segue()) { parar(); return; }
     r.bolas.push(n);
     som('bola');
-    mostrarBola(n, de); marcarPainel(n); renderUltimas();
+    mostrarBola(n, de); renderUltimas();
     cantar(falaDa(n));
-    salvar(); espalhar(); renderGente(); renderMinhas();
+    salvar(); espalhar();
     parar();
+    // O painel, as cartelas deste PC e a lista mudam quando a bola chega ao placar: nada disputa o quadro com o voo dela.
+    setTimeout(() => { if (M.rodada !== r) return; marcarPainel(n); renderMinhas(); requestAnimationFrame(() => renderGente()); }, calmo.matches ? 0 : 720);
     robos();
     agendar();
   }
@@ -600,8 +689,9 @@
     // Gritou a quina quando ela já tinha fechado: o celular estava um passo atrás. Não é grito falso.
     if (quis !== null && quis < etapa) { avisar(id, 'A quina já foi! Agora vale a cartela cheia.'); enviarPara(id); return; }
     if ((j.espera || 0) > r.bolas.length) { avisar(id, `Espere mais ${e(j.espera - r.bolas.length, 'bola', 'bolas')} para gritar de novo.`, 'erro'); return; }
-    const saiu = new Set(r.bolas);
+    const saiu = new Set(r.bolas), jaGanhas = etapa ? ganhas(r, id) : new Set();
     for (const c of j.cartelas) {
+      if (jaGanhas.has(c.id)) continue;
       const marcadas = j.tipo === 'cel' ? marcas?.[c.id] || [] : j.tipo === 'pc' && !M.pcAuto ? j.marcas[c.id] || [] : c.nums;
       const L = Bingo.fechou(c, new Set(marcadas.filter(n => saiu.has(n))), etapa);
       if (L) { ganhou(j, c, L, etapa); return; }
@@ -635,14 +725,22 @@
     const r = M.rodada;
     if (!r?.conf || Date.now() < r.conf.ate - 50) return;
     const { etapa, quem } = r.conf;
-    r.ganhadores[etapa] = quem;
+    if (etapa === 0) r.ganhadores[0] = quem;
+    else { r.feitas = (r.feitas || 0) + 1; r.ganhadores[1].push(...quem.map(q => ({ ...q, ordem: r.feitas }))); }
     for (const q of quem) { const p = (M.placar[nomeDe(q.id)] ??= { quinas: 0, bingos: 0 }); if (etapa) p.bingos++; else p.quinas++; }
     r.conf = null;
+    const { cheias } = regrasDa(r);
     if (etapa === 0) {
       r.etapa = 1;
       $('anuncio').hidden = true;
-      aviso('Agora vale a cartela cheia!');
-      cantar('Agora vale a cartela cheia!');
+      const t = cheias === 1 ? 'Agora vale a cartela cheia!' : 'Agora vale o primeiro prêmio de cartela cheia!';
+      aviso(t); cantar(t);
+      renderPremio(); robos(); agendar(2600);
+    } else if ((!cheias || r.feitas < cheias) && r.bolas.length < M.modo) {
+      // Vale mais de uma cartela cheia: a rodada segue, e quem ganhou continua com as outras cartelas.
+      $('anuncio').hidden = true;
+      const t = `Agora vale o ${r.feitas + 1}º prêmio de cartela cheia!`;
+      aviso(t); cantar(t);
       renderPremio(); robos(); agendar(2600);
     } else { M.fase = 'fim'; contar(); mostrarFinal(); }
     salvar(); espalhar(); renderGente(); renderMinhas();
@@ -652,8 +750,8 @@
   function robos() {
     const r = M.rodada, saiu = new Set(r.bolas), etapa = r.etapa;
     for (const j of Object.values(M.jogadores)) {
-      const vez = r.bolas.length + '-' + etapa;
-      if (j.tipo !== 'robo' || j.agendado === vez || !j.cartelas.some(c => Bingo.fechou(c, saiu, etapa))) continue;
+      const vez = r.bolas.length + '-' + etapa + '-' + (r.feitas || 0), jaGanhas = etapa ? ganhas(r, j.id) : new Set();
+      if (j.tipo !== 'robo' || j.agendado === vez || !j.cartelas.some(c => !jaGanhas.has(c.id) && Bingo.fechou(c, saiu, etapa))) continue;
       j.agendado = vez;
       setTimeout(() => {
         const rr = M.rodada;
@@ -664,7 +762,7 @@
   }
 
   function acabar() {
-    M.fase = 'fim'; contar(); salvar(); mostrarFinal('As bolas acabaram e ninguém gritou a cartela cheia.'); espalhar();
+    M.fase = 'fim'; contar(); salvar(); mostrarFinal(M.rodada.ganhadores[1].length ? `As bolas acabaram: foram ${M.rodada.bolas.length}.` : 'As bolas acabaram e ninguém gritou a cartela cheia.'); espalhar();
   }
 
   function contar() {
@@ -703,8 +801,12 @@
     a.hidden = false; a.classList.add('final');
     $('anuncio-titulo').innerHTML = titulo(quem.length ? 'Bingo!' : 'Fim!');
     const quinas = r.ganhadores[0].map(q => nomeDe(q.id));
-    $('anuncio-quem').textContent = quem.length ? `${juntar(quem.map(q => nomeDe(q.id)))} ${quem.length > 1 ? 'fecharam' : 'fechou'} a cartela!` : '';
-    $('anuncio-cartelas').innerHTML = quem.length ? cartelasDe(quem) : '';
+    const ordens = [...new Set(quem.map(q => q.ordem || 1))];
+    $('anuncio-quem').textContent = !quem.length ? '' : ordens.length > 1
+      ? ordens.map(o => `${o}º ${juntar(quem.filter(q => (q.ordem || 1) === o).map(q => nomeDe(q.id)))}`).join(' · ')
+      : `${juntar(quem.map(q => nomeDe(q.id)))} ${quem.length > 1 ? 'fecharam' : 'fechou'} a cartela!`;
+    // Muitos prêmios (até acabar as bolas): mostra as últimas cartelas premiadas.
+    $('anuncio-cartelas').innerHTML = quem.length ? cartelasDe(quem.slice(-4)) : '';
     $('anuncio-nota').textContent = nota || `Rodada de ${r.bolas.length} bolas.${quinas.length ? ` A quina foi de ${juntar(quinas)}.` : ''}`;
     $('anuncio-botoes').hidden = false;
     $('b-sortear').disabled = true;
@@ -787,6 +889,7 @@
 
   // ---------- começo ----------
   sincronizar(); montarAjustes(); mostrarFase();
+  setTimeout(aquecer, 500);
   // Voltando no meio de uma conferência, ela termina no tempo certo.
   if (M.rodada?.conf) { mostrarAnuncio(); setTimeout(fecharConferencia, Math.max(0, M.rodada.conf.ate - Date.now())); }
   else if (M.fase === 'fim') mostrarFinal();

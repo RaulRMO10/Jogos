@@ -37,7 +37,7 @@ const Mesa = (() => {
     // das outras; as que só se ajeitam na mesma pilha ficam na altura de sempre.
     // atraso(id): espera antes de sair; voar: ids que sobem mesmo sem mudar de pilha.
     function render(P, { sem = false, atraso = null, voar = null, dur = 300 } = {}) {
-      const novas = [];
+      const novas = [], vira = [];
       for (const [id, p] of P) {
         let e = els.get(id);
         if (!e) { e = criar(id); els.set(id, e); caixa.append(e.el); novas.push(e); }
@@ -51,7 +51,10 @@ const Mesa = (() => {
           el.style.transitionDuration = dur !== 300 ? dur + 'ms' : '';
         }
         el.style.transform = `translate(${p.x}px, ${p.y}px)`;
-        el.classList.toggle('fechada', !p.aberta);
+        if (el.classList.contains('fechada') === p.aberta) {
+          if (instante || calmo()) { clearTimeout(e.vira); el.classList.remove('virando'); el.classList.toggle('fechada', !p.aberta); }
+          else vira.push([e, !p.aberta, d]);
+        }
         el.style.visibility = '';
         clearTimeout(e.t);
         if (mudou && !instante) {
@@ -62,6 +65,7 @@ const Mesa = (() => {
         else el.style.zIndex = p.z;
         e.x = p.x; e.y = p.y; e.l = p.l;
       }
+      if (vira.length) virar(vira);
       if (sem || novas.length) {
         void caixa.offsetWidth;
         for (const e of (sem ? els.values() : novas)) { e.el.style.transition = ''; e.giro.style.transition = ''; }
@@ -77,6 +81,7 @@ const Mesa = (() => {
         e.giro.style.transition = 'none';
         e.el.style.transform = `translate(${x}px, ${y}px)`;
         e.el.style.zIndex = 10 + k;
+        clearTimeout(e.vira); e.el.classList.remove('virando');
         e.el.classList.toggle('fechada', !aberta);
         e.x = x; e.y = y; e.l = l;
       });
@@ -84,8 +89,32 @@ const Mesa = (() => {
       ids.forEach(id => { const e = els.get(id); e.el.style.transition = ''; e.giro.style.transition = ''; });
     }
 
-    function limpar() { for (const e of els.values()) { clearTimeout(e.t); e.el.remove(); } els.clear(); }
-    function tremer(ids) { for (const id of ids) { const e = els.get(id); if (!e) continue; e.el.classList.remove('treme'); void e.el.offsetWidth; e.el.classList.add('treme'); } }
+    // A virada: a carta entra no 3D já na posição em que está (sem animar essa troca), vira, e volta a ser plana no fim.
+    function virar(lista) {
+      for (const [e] of lista) { e.giro.style.transitionProperty = 'none'; e.el.classList.add('virando'); }
+      void getComputedStyle(lista[0][0].giro).transform;
+      for (const [e, fechar, d] of lista) {
+        e.giro.style.transitionProperty = '';
+        e.el.classList.toggle('fechada', fechar);
+        clearTimeout(e.vira);
+        e.vira = setTimeout(() => aplainar(e), d + 500);
+      }
+    }
+    function aplainar(e) {
+      e.giro.style.transitionProperty = 'none';
+      e.el.classList.remove('virando');
+      void getComputedStyle(e.giro).transform;
+      e.giro.style.transitionProperty = '';
+    }
+
+    function limpar() { for (const e of els.values()) { clearTimeout(e.t); clearTimeout(e.vira); e.el.remove(); } els.clear(); }
+    // Recomeça o tremor de todas as cartas com uma medição só (uma por carta fazia o navegador refazer a página várias vezes).
+    function tremer(ids) {
+      const es = ids.map(id => els.get(id)).filter(Boolean);
+      es.forEach(e => e.el.classList.remove('treme'));
+      if (es.length) void es[0].el.offsetWidth;
+      es.forEach(e => e.el.classList.add('treme'));
+    }
     function marcar(cls, ids) { for (const id of ids) { const e = els.get(id); if (e) e.el.classList.add(cls); } }
     function desmarcar(...cls) { for (const e of els.values()) e.el.classList.remove(...cls); }
 

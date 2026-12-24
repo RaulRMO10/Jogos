@@ -244,7 +244,8 @@ const App = {
   },
   // No celular, telas de lista escondem o tabuleiro.
   fase(f) { document.body.dataset.fase = f; },
-  corpo(html) { const c = $('#corpo'); c.onclick = c.onchange = c.onmouseover = null; c.innerHTML = html; c.scrollTop = 0; return c; },
+  // A rolagem volta ao topo no próximo quadro: mexer nela agora obrigaria o navegador a montar a página inteira no meio do lance.
+  corpo(html) { const c = $('#corpo'); c.onclick = c.onchange = c.onmouseover = null; c.innerHTML = html; requestAnimationFrame(() => { if (c.scrollTop) c.scrollTop = 0; }); return c; },
   // Fala do professor. blocos: texto ou lista de { selo, texto }.
   falar(blocos, { humor = 'normal', botoes = [] } = {}) {
     const v = (Array.isArray(blocos) ? blocos : [blocos]).filter(Boolean).map(b => (typeof b === 'string' ? { texto: b } : b));
@@ -285,7 +286,8 @@ const App = {
     for (; i < itens.length; i += 2) h += `<li><span>${num++}</span>${cel(itens[i], i)}${itens[i + 1] ? cel(itens[i + 1], i + 1) : ''}</li>`;
     return `<ol class="lances">${h}</ol>`;
   },
-  aoFim(sel) { const l = $(sel); if (!l) return; const a = $('[aria-current]', l); if (a) { const r = a.getBoundingClientRect(), q = l.getBoundingClientRect(); if (r.bottom > q.bottom || r.top < q.top) l.scrollTop += r.top - q.top - q.height / 2; } },
+  // Rola até o lance atual. Também no próximo quadro, junto com o desenho da tela (medir agora travaria a peça que está pousando).
+  aoFim(sel) { requestAnimationFrame(() => { const l = $(sel); if (!l) return; const a = $('[aria-current]', l); if (a) { const r = a.getBoundingClientRect(), q = l.getBoundingClientRect(); if (r.bottom > q.bottom || r.top < q.top) l.scrollTop += r.top - q.top - q.height / 2; } }); },
   contaErros() { if (Jogar.p && !Jogar.p.fim && Jogar.p.modo === 'silencioso') return; const n = Dados.d.erros.filter(e => e.acertos < 2).length, b = $('#nav-erros'); b.hidden = !n; b.textContent = n; },
   aviso(t) { const d = document.createElement('div'); d.className = 'aviso'; d.setAttribute('role', 'status'); d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 4500); },
   // Pergunta em janela. Devolve o valor do botão ou null.

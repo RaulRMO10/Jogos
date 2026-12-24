@@ -158,18 +158,25 @@ svg { flex: none; }
 .cascata { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 5000; cursor: pointer; }
 .dica-cascata { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 5001; padding: 7px 14px; border-radius: 999px; background: rgba(0, 0, 0, 0.45); color: var(--texto-2); font-size: 13.5px; pointer-events: none; animation: aparecer 0.6s ease 1.2s backwards; }
 
-.pc { position: absolute; left: 0; top: 0; width: var(--cw); height: calc(var(--cw) * 1.4); transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), rotate 0.42s cubic-bezier(0.3, 1.45, 0.5, 1), scale 0.24s ease; will-change: transform; perspective: 1100px; }
-.pc .giro { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform 0.42s cubic-bezier(0.3, 0.7, 0.25, 1); }
-.pc.fechada .giro { transform: rotateY(180deg); }
-.pc .carta { --w: var(--cw); position: absolute; left: 0; top: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; transition: box-shadow 0.2s, filter 0.2s; }
-.pc .carta.verso { transform: rotateY(180deg); }
+.pc { position: absolute; left: 0; top: 0; width: var(--cw); height: calc(var(--cw) * 1.4); transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.3, 1), rotate 0.42s cubic-bezier(0.3, 1.45, 0.5, 1), scale 0.24s ease; will-change: transform; }
+/* Parada, a carta é plana e mostra uma face só. O 3D (frente, verso e o giro) só existe durante a virada (classe "virando"):
+   sempre ligado, ele fazia cada carta virar cinco camadas na placa de vídeo, e arrastar refazia as 260 a cada quadro. */
+.pc .giro { position: absolute; inset: 0; transition: transform 0.42s cubic-bezier(0.3, 0.7, 0.25, 1); }
+.pc .carta { --w: var(--cw); position: absolute; left: 0; top: 0; transition: box-shadow 0.2s, filter 0.2s; }
+.pc:not(.fechada):not(.virando) .carta.verso, .pc.fechada:not(.virando) .carta:not(.verso) { display: none; }
+.pc.virando { perspective: 1100px; }
+.pc.virando .giro { transform-style: preserve-3d; }
+.pc.virando.fechada .giro { transform: rotateY(180deg); }
+.pc.virando .carta { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.pc.virando .carta.verso { transform: rotateY(180deg); }
 .pc.movel { cursor: grab; }
 .pc.arrastando { transition: scale 0.18s ease-out; scale: 1.045; cursor: grabbing; }
 .pc.arrastando .carta { box-shadow: 0 22px 40px -6px rgba(0, 0, 0, 0.55), 0 6px 12px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(60, 40, 10, 0.18) inset; }
 .pc.dica .carta:not(.verso) { box-shadow: 0 0 0 3px var(--verde), 0 0 22px rgba(111, 224, 166, 0.6), 0 6px 14px rgba(0, 0, 0, 0.4); }
 .pc.dica-alvo .carta:not(.verso) { box-shadow: 0 0 0 3px var(--ouro), 0 0 22px rgba(242, 193, 78, 0.6), 0 6px 14px rgba(0, 0, 0, 0.4); }
 .pc.treme { animation: tremer 0.32s ease; }
-@keyframes tremer { 20% { margin-left: -5px; } 45% { margin-left: 5px; } 70% { margin-left: -3px; } 100% { margin-left: 0; } }
+/* O tremor anda com "translate" (a placa de vídeo faz sozinha); mexer na margem refazia o layout a cada quadro. */
+@keyframes tremer { 20% { translate: -5px 0; } 45% { translate: 5px 0; } 70% { translate: -3px 0; } 100% { translate: 0 0; } }
 .mesa.pronta .pc.monte { cursor: pointer; }
 
 /* o índice das cartas: valor e naipe numa linha, para ler na coluna */

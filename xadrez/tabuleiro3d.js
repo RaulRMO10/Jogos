@@ -176,6 +176,29 @@ const Tabuleiro3D = (() => {
     return g;
   }
   let GEO = null;
+  // O contorno de cada tipo de peça em fatias: em cada altura, o raio do ponto mais afastado do eixo. Contém a peça inteira.
+  const FATIAS = {};
+  function fatias(g, n = 40) {
+    const pos = g.attributes.position, ix = g.index, bb = g.boundingBox, y0 = bb.min.y, h = (bb.max.y - y0) / n, r = new Float32Array(n);
+    const qtd = ix ? ix.count : pos.count, v = k => (ix ? ix.getX(k) : k);
+    for (let i = 0; i + 2 < qtd; i += 3) {
+      let ya = Infinity, yb = -Infinity, rm = 0;
+      for (let k = 0; k < 3; k++) { const j = v(i + k), y = pos.getY(j); ya = Math.min(ya, y); yb = Math.max(yb, y); rm = Math.max(rm, Math.hypot(pos.getX(j), pos.getZ(j))); }
+      const a = Math.max(0, Math.floor((ya - y0) / h)), b = Math.min(n - 1, Math.floor((yb - y0) / h));
+      for (let s = a; s <= b; s++) r[s] = Math.max(r[s], rm);
+    }
+    return { n, y0, h, r, raio: Math.max(...r) };
+  }
+  // Onde o raio entra no cilindro em pé (base em y0, altura h, raio r); null se não cruza.
+  function cruzaCilindro(o, d, cx, y0, cz, r, h) {
+    const ox = o.x - cx, oz = o.z - cz, a = d.x * d.x + d.z * d.z, b = 2 * (ox * d.x + oz * d.z), c = ox * ox + oz * oz - r * r;
+    let t0 = -Infinity, t1 = Infinity;
+    if (a < 1e-12) { if (c > 0) return null; }
+    else { const disc = b * b - 4 * a * c; if (disc < 0) return null; const q = Math.sqrt(disc); t0 = (-b - q) / (2 * a); t1 = (-b + q) / (2 * a); }
+    if (Math.abs(d.y) < 1e-12) { if (o.y < y0 || o.y > y0 + h) return null; }
+    else { let u0 = (y0 - o.y) / d.y, u1 = (y0 + h - o.y) / d.y; if (u0 > u1) [u0, u1] = [u1, u0]; t0 = Math.max(t0, u0); t1 = Math.min(t1, u1); }
+    return t0 > t1 || t1 < 0 ? null : Math.max(t0, 0);
+  }
   function geometrias() {
     if (GEO) return GEO;
     GEO = {};
@@ -186,6 +209,7 @@ const Tabuleiro3D = (() => {
       feltro.translate(0, 0.006, 0);
       GEO[t] = T.mergeGeometries([madeira, feltro], true);
       GEO[t].computeBoundingSphere(); GEO[t].computeBoundingBox();
+      FATIAS[t] = fatias(GEO[t]);
       partes.forEach(g => g.dispose()); madeira.dispose(); feltro.dispose();
     }
     return GEO;
@@ -436,6 +460,13 @@ const Tabuleiro3D = (() => {
       return a;
     }
     para(a) { if (a) this.anims.delete(a); }
+    // Resolve quando nada se mexe na cena e não há peça na mão (no máximo 1,5 s): contas pesadas esperam por isso.
+    ocioso() {
+      return new Promise(ok => {
+        const t0 = performance.now(), ve = () => (!this.arr && !this.orb && !this.anims.size) || performance.now() - t0 > 1500 ? ok() : requestAnimationFrame(ve);
+        ve();
+      });
+    }
     depois(ms, f) { return this.anima(0, () => {}, { atraso: ms, fim: f }); }
 
     tema(nome) {
@@ -617,7 +648,23 @@ const Tabuleiro3D = (() => {
     raio(e) { const r = this.tela.getBoundingClientRect(); this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); this.ray.setFromCamera(this.ndc, this.cam); return this.ray; }
     noChao(e, y = 0) { this.chao.constant = -y; return this.raio(e).ray.intersectPlane(this.chao, this.v) ? this.v.clone() : null; }
     casaDe(p) { if (!p) return null; const f = Math.floor(p.x + 4), r = 8 - Math.floor(p.z + 4); return f >= 0 && f < 8 && r >= 1 && r <= 8 ? 'abcdefgh'[f] + r : null; }
-    pecaEm(e) { const v = [...this.pecas.values()].map(o => o.m), h = this.raio(e).intersectObjects(v, false)[0]; return h?.object.userData.o.casa || null; }
+    // A peça sob o ponteiro. Testar triângulo por triângulo (milhares em cada peça) a cada movimento do mouse fazia o arraste engasgar.
+    // Cada peça tem um contorno de fatias finas, como uma pilha de moedas que a veste por fora: o raio é testado nelas, numa conta curta.
+    pecaEm(e) {
+      const { origin: o0, direction: d } = this.raio(e).ray;
+      let achou = null, dist = Infinity;
+      for (const o of this.pecas.values()) {
+        const m = o.m, f = FATIAS[o.p[1]], sx = Math.max(m.scale.x, m.scale.z), sy = m.scale.y, x = m.position.x, z = m.position.z, base = m.position.y + f.y0 * sy, alto = f.h * sy;
+        const t0 = cruzaCilindro(o0, d, x, base, z, f.raio * sx, f.n * alto);
+        if (t0 == null || t0 >= dist) continue;
+        for (let i = 0; i < f.n; i++) {
+          if (!f.r[i]) continue;
+          const t = cruzaCilindro(o0, d, x, base + i * alto, z, f.r[i] * sx, alto);
+          if (t != null && t < dist) { dist = t; achou = o; }
+        }
+      }
+      return achou?.casa || null;
+    }
     // A casa sob o ponteiro. Com uma peça escolhida, a casa de destino no chão tem preferência sobre a peça que estiver na frente.
     casaEm(e) {
       const chao = this.casaDe(this.noChao(e)), peca = this.pecaEm(e);

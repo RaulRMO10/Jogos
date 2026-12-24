@@ -65,7 +65,8 @@ main { padding: 58px 24px 22px; min-height: calc(100vh - 62px); }
 .preparo h2 small { font-family: Outfit, sans-serif; font-size: 15px; color: var(--apagado); font-weight: 400; margin-left: 6px; }
 .gente { display: grid; gap: 8px; margin-top: 10px; }
 .na-mesa .gente { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); min-height: 60px; }
-.gente li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 12px 8px 8px; border-radius: 16px; background: rgb(255 255 255 / .07); animation: entrar .45s var(--mola) both; transition: background-color .3s; }
+.gente li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 12px 8px 8px; border-radius: 16px; background: rgb(255 255 255 / .07); transition: background-color .3s; }
+.gente li.novo { animation: entrar .45s var(--mola) both; }
 @keyframes entrar { from { opacity: 0; scale: .8; translate: 0 8px; } }
 .gente .avatar { grid-row: span 2; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: #fff; font-family: Fredoka, sans-serif; font-weight: 700; font-size: 18px; box-shadow: inset 0 -3px 0 rgb(0 0 0 / .2), 0 0 0 2px rgb(255 255 255 / .15); position: relative; }
 .gente .avatar svg { width: 22px; height: 22px; fill: #fff; }
@@ -78,9 +79,11 @@ main { padding: 58px 24px 22px; min-height: calc(100vh - 62px); }
 .gente .tirar { width: 30px; height: 30px; border-radius: 50%; color: var(--apagado); font-size: 18px; line-height: 1; }
 .gente .tirar:hover { background: rgb(255 255 255 / .1); color: var(--texto); }
 .vazia { color: var(--apagado); font-size: 15px; padding: 12px 2px; }
-.por { font-size: 12.5px; font-weight: 700; padding: 3px 8px; border-radius: 10px; background: var(--ouro); color: #3a2600; white-space: nowrap; animation: pulsar 1s ease-in-out infinite alternate; }
-.por.duas { background: rgb(255 194 26 / .25); color: var(--ouro); animation: none; }
-@keyframes pulsar { to { box-shadow: 0 0 0 4px rgb(255 194 26 / .25), 0 0 16px rgb(255 194 26 / .6); } }
+.por { position: relative; font-size: 12.5px; font-weight: 700; padding: 3px 8px; border-radius: 10px; background: var(--ouro); color: #3a2600; white-space: nowrap; }
+/* O brilho pulsa só na opacidade de uma camada por cima: a placa de vídeo faz sozinha, sem redesenhar a página. */
+.por:not(.duas)::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 4px rgb(255 194 26 / .25), 0 0 16px rgb(255 194 26 / .6); opacity: 0; animation: brilhar 1s ease-in-out infinite alternate; pointer-events: none; }
+.por.duas { background: rgb(255 194 26 / .25); color: var(--ouro); }
+@keyframes brilhar { to { opacity: 1; } }
 .pontos { font-size: 12.5px; color: var(--apagado); white-space: nowrap; }
 .gente li.ganhou { background: rgb(255 194 26 / .16); }
 
@@ -127,7 +130,7 @@ legend { font-weight: 600; margin-bottom: 7px; padding: 0; color: var(--apagado)
 .bola > span small { font-size: .5em; color: var(--c); font-weight: 700; }
 .bola-vez .bola { --t: 142px; }
 .ultimas { display: flex; gap: 8px; min-height: 48px; }
-.ultimas li { animation: rolar .5s var(--mola) both; }
+.ultimas li.nova { animation: rolar .5s var(--mola) both; }
 .ultimas li:nth-child(n+2) { opacity: .75; }
 @keyframes rolar { from { translate: -40px 0; rotate: -120deg; opacity: 0; } }
 .controles { display: flex; gap: 10px; align-items: center; }
@@ -154,9 +157,9 @@ legend { font-weight: 600; margin-bottom: 7px; padding: 0; color: var(--apagado)
 .painel.p90 .bn { max-height: 46px; }
 .bn.saiu { color: #fff; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--c) 55%, #fff), var(--c) 60%, color-mix(in srgb, var(--c) 70%, #000)); box-shadow: 0 0 14px -2px var(--c); text-shadow: 0 1px 1px rgb(0 0 0 / .35); }
 .bn.agora { animation: destacar 1.2s var(--mola) both; z-index: 1; }
-.bn.agora::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 3px solid var(--ouro); animation: anel-agora 1.4s ease-in-out infinite; }
+.bn.agora::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 3px solid var(--ouro); animation: anel-agora 1.4s ease-in-out infinite; will-change: transform, opacity; }
 @keyframes destacar { 0% { scale: .2; } 50% { scale: 1.45; } 100% { scale: 1; } }
-@keyframes anel-agora { 50% { inset: -8px; opacity: .5; } }
+@keyframes anel-agora { 50% { scale: 1.12; opacity: .5; } }
 
 .minhas { display: grid; gap: 12px; }
 .minhas-cab .chave { margin-left: auto; }
@@ -169,8 +172,10 @@ legend { font-weight: 600; margin-bottom: 7px; padding: 0; color: var(--apagado)
 .gritar:hover:not(:disabled) { filter: brightness(1.08); translate: 0 -1px; }
 .gritar:active:not(:disabled) { translate: 0 3px; box-shadow: 0 2px 0 #8f1d45; }
 .gritar:disabled { filter: grayscale(.7) brightness(.7); cursor: default; }
+.gritar { position: relative; }
 .gritar.pronto { animation: chamar .7s ease-in-out infinite alternate; }
-@keyframes chamar { to { box-shadow: 0 5px 0 #8f1d45, 0 0 0 6px rgb(255 93 143 / .3), 0 0 26px rgb(255 93 143 / .7); scale: 1.04; } }
+.gritar.pronto::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 6px rgb(255 93 143 / .3), 0 0 26px rgb(255 93 143 / .7); opacity: 0; animation: brilhar .7s ease-in-out infinite alternate; pointer-events: none; }
+@keyframes chamar { to { scale: 1.04; } }
 .minhas-cartelas { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
 .minhas-cartelas .uma:has(.c90) { grid-column: span 2; }
 

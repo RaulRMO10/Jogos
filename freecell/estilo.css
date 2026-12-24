@@ -28,6 +28,17 @@
 .nota-numero { color: var(--texto-3); font-size: 12.5px; min-height: 1.2em; }
 .nota-numero.aviso-numero { color: #ffb3c0; }
 
+/* As duas filas de cima, cada uma na sua moldura: as células num fundo escuro e fundo, as bases num caixilho dourado.
+   O nome fica embaixo, no vão até as colunas (no celular não cabe, e as molduras bastam). */
+.grupo { position: absolute; left: 0; top: 0; border-radius: calc(var(--cw) * 0.16); pointer-events: none; }
+.grupo-celulas { background: rgba(0, 0, 0, 0.26); border: 1px solid rgba(255, 255, 255, 0.08); box-shadow: inset 0 3px 14px rgba(0, 0, 0, 0.4); }
+.grupo-bases { background: linear-gradient(180deg, rgba(242, 193, 78, 0.12), rgba(242, 193, 78, 0.04)); border: 1.5px solid rgba(242, 193, 78, 0.42); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 0 22px rgba(242, 193, 78, 0.1); }
+.grupo span { position: absolute; left: 0; right: 0; top: calc(100% + 3px); text-align: center; font-size: clamp(10px, calc(var(--cw) * 0.12), 12.5px); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
+.grupo-celulas span { color: rgba(255, 255, 255, 0.4); }
+.grupo-bases span { color: rgba(242, 193, 78, 0.7); }
+@media (max-width: 639px) { .grupo span { display: none; } }
+.vaga-base { border-style: solid; }
+
 /* a coluna vazia não tem letra: recebe qualquer carta */
 .vaga-coluna { color: transparent; }
 .barra.estreita .so-largo { display: none; }

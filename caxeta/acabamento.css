@@ -23,7 +23,8 @@
 /* ---------- janelas ---------- */
 .camada { animation: camada-entra .3s ease both; }
 .janela { animation: janela-entra .46s var(--pula) both; }
-@keyframes camada-entra { from { opacity: 0; backdrop-filter: blur(0); } }
+/* Só a opacidade: animar o desfoque do fundo refazia o desfoque da tela inteira a cada quadro. */
+@keyframes camada-entra { from { opacity: 0; } }
 @keyframes janela-entra { from { opacity: 0; transform: translateY(18px) scale(.94); } }
 .janela { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
 

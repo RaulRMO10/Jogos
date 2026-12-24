@@ -50,7 +50,9 @@ p { margin: 0 0 8px; } small { font-size: 14px; } a { color: var(--cobalto); }
 .tb-casas, .tb-pecas, .tb-setas { position: absolute; inset: var(--borda); }
 .tb-casas { display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr); }
 .casa { border: 0; padding: 0; margin: 0; background: none; position: relative; font: inherit; min-width: 0; min-height: 0; cursor: default; }
-.casa.pegavel { cursor: grab; } .tabuleiro:has(.naMao) .casa { cursor: grabbing; }
+.casa.pegavel { cursor: grab; }
+/* Com a peça na mão, uma capa por cima mostra a mão fechada (trocar o cursor das 64 casas fazia o navegador refazer o estilo de todas). */
+.tb-capa { position: absolute; inset: 0; z-index: 45; cursor: grabbing; }
 /* Coordenadas em plaquinhas sobre a moldura */
 .casa:not([data-lin=''])::before, .casa:not([data-col=''])::after { content: attr(data-lin); position: absolute; font: 800 calc(var(--placa) * .82)/var(--placa) Nunito, sans-serif; color: var(--fundo-esc); background: #fff; border-radius: 28%; width: var(--placa); height: var(--placa); text-align: center; box-shadow: 0 0 0 1px #1d4f9c80; }
 .casa:not([data-lin=''])::before { left: calc((var(--borda) + var(--placa)) / -2); top: calc(50% - var(--placa) / 2); }

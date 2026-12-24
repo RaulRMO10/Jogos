@@ -86,7 +86,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 31vw, 4
 .casa.vitoria { animation: virar .9s cubic-bezier(.4, 0, .2, 1) var(--d) both; }
 @keyframes virar { 50% { transform: perspective(300px) rotateY(180deg) scale(.9); } to { transform: perspective(300px) rotateY(360deg); } }
 .grade.gerando .casa { animation: pensar 1.1s ease-in-out var(--d) infinite; }
-@keyframes pensar { 50% { background: color-mix(in srgb, var(--clara) 80%, var(--esmalte)); scale: .92; } }
+@keyframes pensar { 50% { opacity: .62; scale: .92; } }
 
 /* ---------- a coruja ---------- */
 .conversa { display: flex; align-items: center; gap: 14px; }

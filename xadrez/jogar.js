@@ -14,6 +14,10 @@ async function julgar(lances, i, ms = 800, serve) {
   const c = new Chess(l.depois), a = Motor.analisar(l.antes, { ms, serve }), d = c.isGameOver() ? { linhas: [] } : Motor.analisar(l.depois, { ms, serve });
   const antes = await a, depois = Array.isArray(await d) ? await d : (await d)?.linhas;
   if (!antes?.length || !depois || (!depois.length && !c.isGameOver())) return null;
+  if (l.v) return l.v;
+  // A conta do professor é pesada: espera a peça que está andando (ou na mão) terminar, para não engasgar o movimento.
+  await App.tab?.ocioso?.();
+  if (l.v) return l.v;
   return (l.v = Analise.avaliar({ antes: { fen: l.antes, linhas: antes }, depois: { fen: l.depois, linhas: depois }, uci: l.uci, historico: hist, livro: !!Livro.acha(l.antes, l.uci) }));
 }
 // Os textos falam com quem fez o lance ("seu bispo"). Quando o lance é do adversário, viram "o bispo".

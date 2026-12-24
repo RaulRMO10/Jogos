@@ -194,11 +194,16 @@
     const g = mini ? (W - 2 * pad - 8 * cw) / 7 : Math.round(cw * gr);
     const larg = 8 * cw + 7 * g, x0 = Math.round((W - larg) / 2);
     const yTopo = pad + (mini ? 4 : 6);
+    // Em cima, as células ficam juntas à esquerda e as bases juntas à direita, com um vão largo no meio:
+    // com tudo cheio, dá para ver de longe quais são as quatro células e quais são as quatro bases.
+    const gi = Math.max(2, Math.round(g * 0.4));
     G = {
-      W, H, mini, pad, cw, ch, g, x0, yTopo, barraH,
-      yCol: yTopo + ch + Math.max(mini ? 10 : 18, Math.round(cw * 0.24)),
+      W, H, mini, pad, cw, ch, g, gi, x0, larg, yTopo, barraH,
+      yCol: yTopo + ch + Math.max(mini ? 12 : 24, Math.round(cw * 0.3)),
       yFim: H - barraH - pad,
       colX: k => x0 + k * (cw + g),
+      celX: k => x0 + k * (cw + gi),
+      baseX: b => x0 + larg - cw - (3 - b) * (cw + gi),
       fu: cw * (mini ? 0.46 : 0.3), fuMin: cw * (mini ? 0.27 : 0.2),
     };
     $('#mesa').style.setProperty('--cw', cw + 'px');
@@ -209,8 +214,8 @@
 
   function posicoes() {
     const P = new Map();
-    J.celulas.forEach((id, x) => { if (id !== null) P.set(id, { x: G.colX(x), y: G.yTopo, z: 300 + x, l: 'l' + x, aberta: true }); });
-    J.bases.forEach((b, i) => b.forEach((id, k) => P.set(id, { x: G.colX(4 + i), y: G.yTopo, z: 200 + k, l: 'b' + i, aberta: true })));
+    J.celulas.forEach((id, x) => { if (id !== null) P.set(id, { x: G.celX(x), y: G.yTopo, z: 300 + x, l: 'l' + x, aberta: true }); });
+    J.bases.forEach((b, i) => b.forEach((id, k) => P.set(id, { x: G.baseX(i), y: G.yTopo, z: 200 + k, l: 'b' + i, aberta: true })));
     J.colunas.forEach((col, c) => {
       const ys = Mesa.leque(col.map(() => true), { y0: G.yCol, disp: G.yFim - G.yCol - G.ch, fd: G.fu, fu: G.fu, fdMin: G.fuMin, fuMin: G.fuMin });
       col.forEach((id, i) => P.set(id, { x: G.colX(c), y: ys[i], z: 1000 + i, l: 'c' + c, aberta: true }));
@@ -246,6 +251,7 @@
   function montarVagas() {
     const box = $('#vagas');
     if (box.childElementCount) return;
+    box.append(criarEl('div', 'grupo grupo-celulas', '<span>Células livres</span>'), criarEl('div', 'grupo grupo-bases', '<span>Bases · do Ás ao Rei</span>'));
     for (let x = 0; x < 4; x++) { const v = criarEl('div', 'vaga vaga-celula'); v.dataset.p = 'l' + x; box.append(v); }
     for (let b = 0; b < 4; b++) { const v = criarEl('div', 'vaga vaga-base', 'A'); v.dataset.p = 'b' + b; box.append(v); }
     for (let c = 0; c < 8; c++) { const v = criarEl('div', 'vaga vaga-coluna'); v.dataset.p = 'c' + c; box.append(v); }
@@ -253,8 +259,15 @@
   const lugar = (el, x, y) => { el.style.transform = `translate(${x}px, ${y}px)`; };
   function posicionarVagas() {
     if (!G) return;
-    document.querySelectorAll('.vaga-celula').forEach(v => lugar(v, G.colX(+v.dataset.p.slice(1)), G.yTopo));
-    document.querySelectorAll('.vaga-base').forEach(v => lugar(v, G.colX(4 + +v.dataset.p.slice(1)), G.yTopo));
+    document.querySelectorAll('.vaga-celula').forEach(v => lugar(v, G.celX(+v.dataset.p.slice(1)), G.yTopo));
+    document.querySelectorAll('.vaga-base').forEach(v => lugar(v, G.baseX(+v.dataset.p.slice(1)), G.yTopo));
+    // A moldura de cada grupo passa um pouco das cartas: continua à vista com as oito vagas cheias.
+    const m = G.mini ? 3 : Math.max(5, Math.round(G.cw * 0.07)), larg4 = 4 * G.cw + 3 * G.gi + 2 * m;
+    for (const [sel, x] of [['.grupo-celulas', G.celX(0)], ['.grupo-bases', G.baseX(0)]]) {
+      const el = document.querySelector(sel);
+      lugar(el, x - m, G.yTopo - m);
+      el.style.width = larg4 + 'px'; el.style.height = G.ch + 2 * m + 'px';
+    }
     document.querySelectorAll('.vaga-coluna').forEach(v => lugar(v, G.colX(+v.dataset.p.slice(1)), G.yCol));
   }
 
@@ -408,8 +421,8 @@
       if (a > 0) cands.push([a, p]);
     }
     if (pego.ids.length === 1) {
-      for (let k = 0; k < 4; k++) { const p = 'l' + k; if (p === pego.de) continue; const a = area(G.colX(k), G.yTopo, G.cw, G.ch); if (a > 0) cands.push([a, p]); }
-      for (let b = 0; b < 4; b++) { const a = area(G.colX(4 + b), G.yTopo, G.cw, G.ch); if (a > 0) cands.push([a, 'b' + b]); }
+      for (let k = 0; k < 4; k++) { const p = 'l' + k; if (p === pego.de) continue; const a = area(G.celX(k), G.yTopo, G.cw, G.ch); if (a > 0) cands.push([a, p]); }
+      for (let b = 0; b < 4; b++) { const a = area(G.baseX(b), G.yTopo, G.cw, G.ch); if (a > 0) cands.push([a, 'b' + b]); }
     }
     cands.sort((p, q) => q[0] - p[0]);
     for (const [, p] of cands) {

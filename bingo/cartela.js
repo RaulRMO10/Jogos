@@ -72,12 +72,14 @@
   }
 
   // ---------- telas ----------
+  // Chega estado a cada bola: só mexe no que mudou de fato (mexer igual faz o navegador recalcular a página no meio da animação).
+  const esconder = (el, sim) => { if (el.hidden !== sim) el.hidden = sim; };
   function tela(qual) {
-    for (const t of ['entrar', 'mesa', 'recado']) $('t-' + t).hidden = t !== qual;
-    $('rodape').hidden = qual !== 'mesa' || S?.fase !== 'jogo';
-    $('b-eu').hidden = qual !== 'mesa';
-    $('chip-sala').hidden = !codigo || qual === 'entrar';
-    $('sala-cod').textContent = codigo;
+    for (const t of ['entrar', 'mesa', 'recado']) esconder($('t-' + t), t !== qual);
+    esconder($('rodape'), qual !== 'mesa' || S?.fase !== 'jogo');
+    esconder($('b-eu'), qual !== 'mesa');
+    esconder($('chip-sala'), !codigo || qual === 'entrar');
+    if ($('sala-cod').textContent !== codigo) $('sala-cod').textContent = codigo;
   }
 
   const QUANTAS = [1, 2, 3, 4, 5, 6];
@@ -127,7 +129,7 @@
     mostrarEspera('Chamando a mesa...');
     escuta = jog.ouvir(chegou, estado => {
       $('ligacao').hidden = estado !== 'caiu';
-      if (estado === 'caiu') { ligado = false; sondar(); }
+      if (estado === 'caiu') { ligado = false; voltando = true; sondar(); }
     });
   }
   // A ligação caiu: a sala ainda existe? (O servidor diz 404 quando não existe e 409 quando existe mas ainda não estamos dentro.)
@@ -165,41 +167,46 @@
   }
 
   // ---------- o que a mesa manda ----------
+  // Chegando na mesa (entrou, recarregou a página ou a ligação caiu e voltou): o que saiu enquanto estava fora vem marcado.
+  let voltando = true;
   function receber(novo) {
-    const antes = S;
+    const antes = S, viAte = mostradas;
     S = novo;
     if (antes && S.rodada !== antes.rodada) $('festa-cel').hidden = true;
     if (S.rodada !== visto.rodada) { visto = { rodada: S.rodada, k: [] }; try { sessionStorage.setItem('bingo.visto', JSON.stringify(visto)); } catch { /* ok */ } }
     if (marcas.rodada !== S.rodada) { marcas = { rodada: S.rodada, m: {} }; guarda.gravar('marcas', marcas); }
-    document.documentElement.style.setProperty('--cor-jogador', S.eu.cor);
-    $('eu-cor').style.background = S.eu.cor;
-    $('eu-nome').textContent = S.eu.nome;
+    // A cor do jogador vale para a página inteira: só troca se mudou (trocar à toa faz o navegador recalcular tudo).
+    if (antes?.eu.cor !== S.eu.cor) { document.documentElement.style.setProperty('--cor-jogador', S.eu.cor); $('eu-cor').style.background = S.eu.cor; }
+    trocar($('eu-nome'), esc(S.eu.nome));
     if (S.eu.nome !== EU.nome) { EU.nome = S.eu.nome; salvarEu(); }
     tela('mesa');
 
     const ids = S.eu.cartelas.map(c => c.id).join(',');
     if (ids !== cartelasDe) { cartelasDe = ids; montarCartelas(); }
     // Rodada nova (ou acabou de entrar): tudo o que já saiu aparece de uma vez, sem globinho.
-    if (antes?.rodada !== S.rodada || S.fase === 'sala' || S.bolas.length < mostradas) { pararGiro(); mostradas = S.bolas.length; }
+    // Chegou mais de uma bola de uma vez: o celular ficou fora (tela apagada, por exemplo) sem a ligação avisar.
+    if (antes?.rodada === S.rodada && S.fase === 'jogo' && S.bolas.length - mostradas > 1 && !giro) voltando = true;
+    if (antes?.rodada !== S.rodada || S.fase === 'sala' || S.bolas.length < mostradas || voltando) { pararGiro(); mostradas = S.bolas.length; }
+    if (voltando) chegando(antes?.rodada === S.rodada ? S.bolas.length - viAte : 0);
 
     if (S.fase === 'sala') {
       mostrarEspera('Esperando o PC começar a rodada');
       $('faixa').hidden = true;
     } else {
-      $('espera').hidden = true; $('placa').hidden = false;
+      esconder($('espera'), true); esconder($('placa'), false);
       const nova = S.bolas.length > mostradas;
       if (!nova) placa(false);
       else if (calmo.matches || document.hidden) soltar();
       else if (giro && giroMesa) soltar(); // o globo do PC já girou com o daqui: a bola cai agora
       else if (!giro) girarGlobinho(700, false); // chegou sem aviso: um giro curto e a bola sai
-      // A festa da quina sai da frente sozinha: a rodada continua valendo a cartela cheia.
-      if (festaDe === 0 && !$('festa-cel').hidden) {
+      // A festa sai da frente sozinha quando a rodada continua (depois da quina, ou de uma cartela cheia quando vale mais de uma).
+      if (S.fase === 'jogo' && !$('festa-cel').hidden) {
         if (nova) $('festa-cel').hidden = true;
-        else if (!S.conf && !fechaFesta) fechaFesta = setTimeout(() => { fechaFesta = 0; if (festaDe === 0) $('festa-cel').hidden = true; }, 2500);
+        else if (!S.conf && !fechaFesta) fechaFesta = setTimeout(() => { fechaFesta = 0; if (S?.fase === 'jogo') $('festa-cel').hidden = true; }, 2500);
       }
     }
     if (gritando && (S.conf?.minha || Date.now() - gritando > 4000)) gritando = 0;
-    pintar();
+    if (!pinta) pintar(); // com bola caindo agora, as cartelas pintam logo depois (ver soltar)
     faixa();
     festejar();
   }
@@ -207,28 +214,87 @@
   function mostrarEspera(texto) {
     $('placa').hidden = true; $('espera').hidden = false;
     $('espera-texto').textContent = texto;
+    $('espera-regras').textContent = S?.regras ? Bingo.regrasTexto(S.regras) : '';
     $('na-mesa').innerHTML = (S?.gente || []).map(g => `<li class="${g.online ? '' : 'fora'}" style="--c:${g.cor}"><i></i>${esc(g.nome)}${g.tipo === 'robo' ? ' <small>computador</small>' : g.tipo === 'pc' ? ' <small>no PC</small>' : ''}</li>`).join('');
     $('rodape').hidden = true;
   }
 
   const bolaHtml = n => `<div class="bola" style="--c:${Bingo.cor(n, S.modo)}"><span>${S.modo === 75 ? `<small>${Bingo.letra(n, 75)}</small>` : ''}${n}</span></div>`;
 
+  // Voltou: as bolas que saíram enquanto estava fora entram nas marcas (no automático elas já entram sozinhas).
+  // Depois disso vale conferir: se a cartela fechou, o celular chama e é só gritar.
+  function chegando(perdidas) {
+    voltando = false;
+    if (S.fase !== 'jogo') return;
+    const s = new Set(S.bolas);
+    let novas = 0;
+    if (!sozinho) {
+      for (const c of S.eu.cartelas) {
+        const ms = new Set(marcas.m[c.id] || []);
+        for (const n of c.nums) if (n && s.has(n) && !ms.has(n)) { ms.add(n); novas++; }
+        marcas.m[c.id] = [...ms];
+      }
+      guarda.gravar('marcas', marcas);
+    }
+    if (perdidas > 0) aviso(`Você voltou! Saíram ${e(perdidas, 'bola', 'bolas')} enquanto estava fora, e já estão marcadas.`);
+    else if (novas) aviso('Os números que já saíram foram marcados nas suas cartelas.');
+  }
+
+  // Troca o conteúdo (e a classe) só quando mudou: refazer igual custa um recálculo da página à toa.
+  function trocar(el, html, cls) {
+    if (el.innerHTML !== html) el.innerHTML = html;
+    if (cls !== undefined && el.className !== cls) el.className = cls;
+  }
+
   // ---------- o globinho ----------
   // Gira junto com o globo do PC (a mesa avisa quando começa) e a bola nova sai dele. Até sair, ela não aparece nem marca.
   const BOLINHAS = [[38, 69, '#2d7be0'], [50, 71, '#e5484d'], [62, 68, '#8e4ec6'], [44, 61, '#1f9d5c'], [56, 61, '#ec7f00'], [33, 60, '#ffc21a'], [67, 59, '#0f9fb3'], [50, 53, '#d6409f']];
-  const GLOBINHO = `<div class="globinho" aria-hidden="true"><svg viewBox="0 0 100 100"><path class="pe" d="M36 68 26 92M64 68l10 24"/><rect class="base" x="16" y="89" width="68" height="8" rx="4"/><circle class="fundo" cx="50" cy="44" r="33"/>${BOLINHAS.map(([x, y, c], i) => `<circle class="bolinha" cx="${x}" cy="${y}" r="5.2" fill="${c}" style="--x:${((i % 3) - 1) * 9}px;--y:${-14 - ((i * 7) % 20)}px;--d:${-i * 0.07}s"/>`).join('')}<g class="raios"><path d="M50 11v66M17 44h66M26.7 20.7l46.6 46.6M73.3 20.7 26.7 67.3"/><circle cx="50" cy="44" r="20"/></g><circle class="aro" cx="50" cy="44" r="33"/><circle class="miolo" cx="50" cy="44" r="4.5"/></svg></div>`;
+  // Em camadas, cada uma animada só com transformações (a placa de vídeo faz sozinha): o giro não engasga quando a página está ocupada.
+  const GLOBINHO = `<div class="globinho" aria-hidden="true"><svg class="g-base" viewBox="0 0 100 100"><path class="pe" d="M36 68 26 92M64 68l10 24"/><rect class="base" x="16" y="89" width="68" height="8" rx="4"/><circle class="fundo" cx="50" cy="44" r="33"/></svg><div class="g-bolas">${BOLINHAS.map(([x, y, c], i) => `<i style="left:${x}%;top:${y}%;--c:${c};--x:${((i % 3) - 1) * 8}px;--y:${-13 - ((i * 7) % 18)}px;--d:${-i * 0.07}s"></i>`).join('')}</div><svg class="g-raios" viewBox="0 0 100 100"><path d="M50 11v66M17 44h66M26.7 20.7l46.6 46.6M73.3 20.7 26.7 67.3"/><circle cx="50" cy="44" r="20"/></svg><svg class="g-aro" viewBox="0 0 100 100"><circle class="aro" cx="50" cy="44" r="33"/><circle class="miolo" cx="50" cy="44" r="4.5"/></svg></div>`;
+  // O globinho de verdade é o mesmo globo 3D da mesa, só o globo, com as bolas que ainda não saíram rolando dentro.
+  // Carrega depois que a página abriu (o desenho é pesado para baixar junto); até lá, e sem WebGL, fica o desenhado.
+  let g3 = null, tela3 = null;
+  function carregar3D() {
+    if (calmo.matches) return;
+    const teste = document.createElement('canvas');
+    if (!teste.getContext('webgl2') && !teste.getContext('webgl')) return;
+    const script = (src, ok) => { const s = document.createElement('script'); s.src = src; s.onload = ok; document.head.append(s); };
+    script('../xadrez/lib/three.min.js', () => script('globo3d.js', () => {
+      const t = document.createElement('canvas');
+      t.className = 'globo3d';
+      t.setAttribute('aria-hidden', 'true');
+      g3 = window.Globo3D?.criar(t, { compacto: true, cor: n => Bingo.cor(n, S?.modo || 75), letra: n => (S?.modo === 75 ? Bingo.letra(n, 75) : ''), todos: restantes, calmo: () => calmo.matches, visivel: () => t.isConnected });
+      if (!g3) return;
+      tela3 = t;
+      encher3D();
+      // Antes da primeira bola, o globinho parado já passa a ser o 3D.
+      const v = $('bola-vez');
+      if (v.querySelector('.globinho')) { v.replaceChildren(tela3); if (giro) g3.girar(1200); }
+    }));
+  }
+  const restantes = () => (S && S.fase !== 'sala' ? Bingo.faixa(1, S.modo).filter(n => !S.bolas.slice(0, mostradas).includes(n)) : S ? Bingo.faixa(1, S.modo) : []);
+  const encher3D = () => g3?.encher(restantes());
+  addEventListener('load', () => setTimeout(carregar3D, 600), { once: true });
+
   let mostradas = 0, giro = 0, giroMesa = false;
   function girarGlobinho(ms, daMesa) {
     clearTimeout(giro);
     giroMesa = daMesa;
     const v = $('bola-vez');
-    if (!v.querySelector('.globinho')) v.innerHTML = GLOBINHO;
-    v.firstElementChild.classList.add('girando');
+    if (tela3) {
+      if (tela3.parentNode !== v) v.replaceChildren(tela3);
+      v.dataset.n = 'g';
+      g3.girar(ms);
+    } else {
+      if (!v.querySelector('.globinho')) { v.innerHTML = GLOBINHO; v.dataset.n = 'g'; }
+      v.firstElementChild.classList.add('girando');
+    }
     som('chocalho', Math.min(1.4, ms / 1000));
     // Vindo da mesa, a bola chega quando cair lá; se não vier (alguém gritou), o globinho para sozinho.
     giro = setTimeout(soltar, ms);
   }
-  function pararGiro() { clearTimeout(giro); giro = 0; giroMesa = false; }
+  let pinta = 0;
+  function pararGiro() { clearTimeout(giro); giro = 0; giroMesa = false; g3?.parar(); }
   // A bola sai do globinho: aparece, toca, é cantada e marca nas cartelas.
   function soltar() {
     pararGiro();
@@ -236,21 +302,26 @@
     const nova = S.bolas.length > mostradas;
     mostradas = S.bolas.length;
     placa(nova);
-    if (nova) { som('bola'); cantar(S.bolas.at(-1)); }
-    pintar();
+    // A bola aparece primeiro; os carimbos vêm um instante depois, para os dois não disputarem o mesmo quadro.
+    if (nova && !calmo.matches) { som('bola'); cantar(S.bolas.at(-1)); clearTimeout(pinta); pinta = setTimeout(() => { pinta = 0; pintar(); }, 160); }
+    else { if (nova) { som('bola'); cantar(S.bolas.at(-1)); } pintar(); }
   }
 
   function placa(nova) {
     const b = S.bolas.slice(0, mostradas), ult = b.at(-1);
-    if (!giro) {
-      $('bola-vez').innerHTML = ult ? bolaHtml(ult) : GLOBINHO;
+    const v = $('bola-vez');
+    encher3D();
+    if (!giro && (nova || v.dataset.n !== String(ult ?? ''))) {
+      if (ult || !tela3) v.innerHTML = ult ? bolaHtml(ult) : GLOBINHO;
+      else v.replaceChildren(tela3);
+      v.dataset.n = ult ?? '';
       if (nova && ult && !calmo.matches) $('bola-vez').firstElementChild.animate([{ translate: '0 20px', scale: 0.25, rotate: '-170deg', opacity: 0.3 }, { translate: '0 -8px', scale: 1.1, rotate: '8deg', opacity: 1, offset: 0.65 }, { translate: '0 0', scale: 1, rotate: '0deg' }], { duration: 560, easing: 'cubic-bezier(.3,.7,.3,1)' });
     }
-    $('ultimas').innerHTML = b.slice(-6, -1).reverse().map(n => `<li>${bolaHtml(n)}</li>`).join('');
+    Bingo.ultimas($('ultimas'), b.slice(-6, -1).reverse(), bolaHtml);
     const p = Bingo.PREMIOS[S.etapa];
-    $('valendo').innerHTML = S.fase === 'fim' ? 'Fim da rodada' : S.pausado ? 'Sorteio <b>pausado</b>' : `Valendo <b>${p.nome}</b>`;
-    $('valendo').className = 'valendo' + (S.etapa ? ' cheia' : '') + (S.pausado || S.fase === 'fim' ? ' parado' : '');
-    $('conta').textContent = b.length ? `${e(b.length, 'bola', 'bolas')} de ${S.modo}` : 'A primeira bola já vem';
+    const ordem = S.etapa && S.regras?.cheias !== 1 ? ` <small>${S.feitas + 1}º prêmio</small>` : '';
+    trocar($('valendo'), S.fase === 'fim' ? 'Fim da rodada' : S.pausado ? 'Sorteio <b>pausado</b>' : `Valendo <b>${p.nome}</b>${ordem}`, 'valendo' + (S.etapa ? ' cheia' : '') + (S.pausado || S.fase === 'fim' ? ' parado' : ''));
+    trocar($('conta'), b.length ? `${e(b.length, 'bola', 'bolas')} de ${S.modo}` : 'A primeira bola já vem');
   }
 
   // ---------- as cartelas ----------
@@ -261,6 +332,9 @@
     return new Set(sozinho ? c.nums.filter(n => n && s.has(n)) : (marcas.m[c.id] || []).filter(n => s.has(n)));
   };
   const etapaDoGrito = () => (S.conf ? S.conf.etapa : S.etapa);
+  // Quando vale mais de uma cartela cheia, a cartela que já ganhou fica de fora; as outras seguem valendo.
+  const ganhas = () => new Set(S?.eu.ganhas || []);
+  const valendo = () => { const g = etapaDoGrito() ? ganhas() : new Set(); return S.eu.cartelas.filter(c => !g.has(c.id)); };
   // As casas que acendem: a linha que eu fechei (na conferência ou já premiada).
   function acesasDe(c) {
     if (S.conf?.minha?.cartela === c.id) return S.conf.minha.linha;
@@ -273,6 +347,9 @@
     v.classList.toggle('tres', S.eu.cartelas.length > 2);
     v.dataset.modo = S.modo;
     v.innerHTML = S.eu.cartelas.map(c => `<div class="uma"><span class="falta" hidden></span>${Bingo.desenhar(c, { toca: true, dono: S.eu.nome })}</div>`).join('');
+    // Antes da primeira bola, o navegador já deixa prontos a bola que pula, o globinho, os carimbos e os brilhos.
+    const n = S.modo === 75 ? 7 : 12;
+    Bingo.aquecer(S.modo, `<div class="bola-vez">${bolaHtml(n)}</div><div class="bola-vez">${GLOBINHO.replace('class="globinho"', 'class="globinho girando"')}</div><ol class="ultimas"><li class="nova">${bolaHtml(n + 20)}</li></ol><div class="faixa-aviso quente">Bingo!</div><button class="gritar pronto" tabindex="-1">Bingo!</button>`);
   }
   // Atualiza as marcas sem redesenhar a cartela: assim só o carimbo novo anima. Cada cartela mostra quanto falta.
   function pintar() {
@@ -281,21 +358,21 @@
     $('cartelas').classList.toggle('previa', S.fase === 'sala');
     for (const c of S.eu.cartelas) {
       const el = $('cartelas').querySelector(`.cartela[data-id="${c.id}"]`);
-      if (el) Bingo.pintar(el, c, marcadasDe(c), { saiu: s, ult, viva, et, acesas: acesasDe(c) });
+      if (el) Bingo.pintar(el, c, marcadasDe(c), { saiu: s, ult, viva, et, acesas: acesasDe(c), ganhou: ganhas().has(c.id) });
     }
     pintarGrito();
   }
   function pintarGrito() {
     const b = $('b-gritar');
-    if (!S || S.fase !== 'jogo') { $('rodape').hidden = true; return; }
-    $('rodape').hidden = false;
-    const et = etapaDoGrito(), pronto = S.eu.cartelas.some(c => Bingo.fechou(c, marcadasDe(c), et));
+    const fora = !S || S.fase !== 'jogo';
+    if ($('rodape').hidden !== fora) $('rodape').hidden = fora;
+    if (fora) return;
+    const et = etapaDoGrito(), pronto = valendo().some(c => Bingo.fechou(c, marcadasDe(c), et));
     b.classList.toggle('cheia', et === 1);
     b.classList.toggle('pronto', pronto && !S.conf?.minha);
-    if (S.conf?.minha) { b.disabled = true; b.textContent = 'Conferindo...'; }
-    else if (gritando) { b.disabled = true; b.textContent = 'Gritando...'; }
-    else if (S.eu.espera > 0) { b.disabled = true; b.textContent = `Espere ${e(S.eu.espera, 'bola', 'bolas')}`; }
-    else { b.disabled = false; b.textContent = Bingo.PREMIOS[et].grito; }
+    const [desliga, texto] = S.conf?.minha ? [true, 'Conferindo...'] : gritando ? [true, 'Gritando...'] : S.eu.espera > 0 ? [true, `Espere ${e(S.eu.espera, 'bola', 'bolas')}`] : [false, Bingo.PREMIOS[et].grito];
+    if (b.disabled !== desliga) b.disabled = desliga;
+    if (b.textContent !== texto) b.textContent = texto;
     $('i-sozinho').checked = sozinho;
     // Fechou uma cartela: o celular chama (uma vez por prêmio), para ninguém deixar passar.
     if (pronto && !S.conf?.minha && !gritando && !jaVi('pronto' + et)) { vi('pronto' + et); vibrar([90, 50, 90]); som('pronto'); aviso(`Fechou! Aperte “${Bingo.PREMIOS[et].grito}”`); }
@@ -331,13 +408,14 @@
   $('b-gritar').addEventListener('click', async () => {
     if (!S || S.fase !== 'jogo') return;
     acordarSom();
-    const et = etapaDoGrito(), s = saiu();
+    const et = etapaDoGrito(), s = saiu(), valem = valendo();
+    if (!valem.length) { aviso('Todas as suas cartelas já ganharam nesta rodada!'); return; }
     // Ainda não fechou: o celular só diz quanto falta, sem castigo. Fechou mas faltou marcar algum número: marca e grita.
-    if (!S.eu.cartelas.some(c => Bingo.fechou(c, marcadasDe(c), et))) {
-      const c = S.eu.cartelas.find(x => Bingo.fechou(x, new Set(x.nums.filter(n => n && s.has(n))), et));
+    if (!valem.some(c => Bingo.fechou(c, marcadasDe(c), et))) {
+      const c = valem.find(x => Bingo.fechou(x, new Set(x.nums.filter(n => n && s.has(n))), et));
       if (!c) {
         vibrar(40);
-        aviso(`Ainda não fechou: ${Bingo.faltaTexto(Math.min(...S.eu.cartelas.map(x => Bingo.falta(x, s)[et ? 'cheia' : 'quina'])))} na sua melhor cartela.`);
+        aviso(`Ainda não fechou: ${Bingo.faltaTexto(Math.min(...valem.map(x => Bingo.falta(x, s)[et ? 'cheia' : 'quina'])))} na sua melhor cartela.`);
         return;
       }
       marcas.m[c.id] = c.nums.filter(n => n && s.has(n)); guarda.gravar('marcas', marcas);
@@ -361,29 +439,33 @@
     if (S.fase === 'jogo' && S.conf && !S.conf.minha) {
       t = `<b>${esc(juntar(S.conf.nomes))}</b> gritou ${Bingo.PREMIOS[S.conf.etapa].grito.replace('!', '')}! Conferindo... Fechou também? Grite agora!`;
       tipo = 'quente';
+    } else if (S.fase === 'jogo' && S.etapa === 1 && S.feitas > 0 && !S.conf) {
+      t = `Bingo de <b>${esc(juntar(S.ultimos || []))}</b>! Agora vale o ${S.feitas + 1}º prêmio de cartela cheia.`;
     } else if (S.fase === 'jogo' && S.etapa === 1 && S.ganhadores[0].length && !S.conf) {
       t = `Quina de <b>${esc(juntar(S.ganhadores[0]))}</b>. Agora vale a cartela cheia!`;
     } else if (S.fase === 'fim') {
-      t = S.ganhadores[1].length ? `Bingo de <b>${esc(juntar(S.ganhadores[1]))}</b>! Esperando a próxima rodada.` : 'Fim da rodada. Esperando a próxima.';
+      t = S.ganhadores[1].length ? `Bingo de <b>${esc(juntar([...new Set(S.ganhadores[1])]))}</b>! Esperando a próxima rodada.` : 'Fim da rodada. Esperando a próxima.';
     }
-    f.hidden = !t; f.innerHTML = t; f.className = 'faixa-aviso ' + tipo;
+    if (f.hidden !== !t) f.hidden = !t;
+    trocar(f, t, 'faixa-aviso ' + tipo);
   }
 
   // As comemorações, uma vez por prêmio: a minha (tela cheia, confete) e a dos outros (um aviso).
   function festejar() {
+    const chave = (et, ordem) => 'conf' + et + '.' + (et ? ordem : 1);
     if (S.conf) {
-      const k = 'conf' + S.conf.etapa;
-      if (S.conf.minha && !jaVi(k + 'eu')) { vi(k + 'eu'); vi(k); minhaFesta(S.conf.etapa, S.conf.minha); }
+      const ordem = S.conf.etapa ? (S.feitas || 0) + 1 : 1, k = chave(S.conf.etapa, ordem);
+      if (S.conf.minha && !jaVi(k + 'eu')) { vi(k + 'eu'); vi(k); minhaFesta(S.conf.etapa, S.conf.minha, ordem); }
       else if (!S.conf.minha && !jaVi(k)) { vi(k); vibrar([60, 40, 60]); som('outro'); }
     }
     for (const et of [0, 1]) {
-      const meu = S.eu.premios[et];
-      if (meu && !jaVi('conf' + et + 'eu')) { vi('conf' + et + 'eu'); minhaFesta(et, meu); }
+      const meu = S.eu.premios[et], ordem = meu?.ordem || 1;
+      if (meu && !jaVi(chave(et, ordem) + 'eu')) { vi(chave(et, ordem) + 'eu'); minhaFesta(et, meu, ordem); }
     }
     if (S.fase === 'fim' && !jaVi('fim')) {
       vi('fim');
       if (!S.eu.premios[1]) {
-        const q = S.ganhadores[1];
+        const q = [...new Set(S.ganhadores[1])];
         $('festa-titulo').innerHTML = titulo(q.length ? 'Bingo!' : 'Fim!');
         $('festa-quem').textContent = q.length ? `${juntar(q)} ${q.length > 1 ? 'fecharam' : 'fechou'} a cartela.` : 'As bolas acabaram.';
         $('festa-cartela').innerHTML = '';
@@ -396,12 +478,12 @@
   }
   const CORES_TITULO = ['#ff6b6b', '#ffc21a', '#5fd0ff', '#7ee08a', '#ff7ab8', '#b98cff'];
   const titulo = texto => [...texto.toUpperCase()].map((l, i) => `<span style="color:${CORES_TITULO[i % CORES_TITULO.length]};animation-delay:${i * 70}ms">${l}</span>`).join('');
-  function minhaFesta(etapa, q) {
+  function minhaFesta(etapa, q, ordem = 1) {
     const c = S.eu.cartelas.find(x => x.id === q.cartela);
     $('festa-titulo').innerHTML = titulo(Bingo.PREMIOS[etapa].grito);
     $('festa-quem').textContent = etapa ? 'Você fechou a cartela!' : 'Você fez a quina!';
     $('festa-cartela').innerHTML = c ? `<div style="--cor-jogador:${S.eu.cor}">${Bingo.desenhar(c, { marc: saiu(), acesas: q.linha, toca: false, dono: S.eu.nome })}</div>` : '';
-    $('festa-nota').textContent = S.conf?.minha && S.conf.nomes.length > 1 ? `Mais gente fechou na mesma bola: ${juntar(S.conf.nomes)}. Dividem o prêmio!` : etapa ? 'Que sorte! A rodada é sua.' : 'Agora vale a cartela cheia: continue marcando!';
+    $('festa-nota').textContent = S.conf?.minha && S.conf.nomes.length > 1 ? `Mais gente fechou na mesma bola: ${juntar(S.conf.nomes)}. Dividem o prêmio!` : etapa ? (S.regras && (!S.regras.cheias || ordem < S.regras.cheias) ? 'Que sorte! E a rodada continua: as suas outras cartelas ainda valem.' : 'Que sorte! A rodada é sua.') : 'Agora vale a cartela cheia: continue marcando!';
     $('festa-cel').classList.add('minha');
     $('festa-cel').hidden = false;
     festaDe = etapa;

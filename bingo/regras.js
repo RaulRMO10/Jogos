@@ -70,14 +70,14 @@ const Bingo = (() => {
   const faltaTexto = f => (f === 1 ? 'falta 1 número' : `faltam ${f} números`);
   // Atualiza uma cartela já desenhada, sem redesenhar (assim só o carimbo novo anima): as marcas, os números que já saíram
   // e ainda não foram marcados, a bola da vez piscando, a linha acesa e o selo de quanto falta (no .uma em volta, se houver).
-  function pintar(el, c, marc, { saiu = new Set(), ult = 0, viva = true, et = 0, acesas = [] } = {}) {
+  function pintar(el, c, marc, { saiu = new Set(), ult = 0, viva = true, et = 0, acesas = [], ganhou = false } = {}) {
     const acende = new Set(acesas);
     el.querySelectorAll('.n').forEach((b, i) => {
       const n = c.nums[i];
       if (n) {
         const m = marc.has(n);
         b.classList.toggle('marcada', m);
-        if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', m);
+        if (b.tagName === 'BUTTON' && b.getAttribute('aria-pressed') !== String(m)) b.setAttribute('aria-pressed', m);
         b.classList.toggle('saiu', viva && !m && saiu.has(n));
         b.classList.toggle('agora', viva && !m && n === ult);
       }
@@ -87,10 +87,33 @@ const Bingo = (() => {
     el.classList.toggle('fechada', viva && f === 0);
     const selo = el.parentElement?.querySelector(':scope > .falta');
     if (selo) {
-      selo.hidden = !viva;
-      selo.textContent = f === 0 ? 'Fechou!' : f === 1 ? 'Falta 1!' : `Faltam ${f}`;
-      selo.className = 'falta' + (f === 0 ? ' fechou' : f === 1 ? ' quente' : '');
+      // Só escreve o que mudou: reescrever igual a cada bola faz o navegador refazer a página à toa.
+      const texto = ganhou ? 'Ganhou!' : f === 0 ? 'Fechou!' : f === 1 ? 'Falta 1!' : `Faltam ${f}`;
+      const cls = 'falta' + (ganhou || f === 0 ? ' fechou' : f === 1 ? ' quente' : '');
+      if (selo.hidden !== !viva) selo.hidden = !viva;
+      if (selo.textContent !== texto) selo.textContent = texto;
+      if (selo.className !== cls) selo.className = cls;
     }
+  }
+  // As regras da rodada, escolhidas no PC antes de começar: se a quina vale e quantas cartelas cheias são premiadas (0 = até acabarem as bolas).
+  function regrasTexto({ quina = true, cheias = 1 } = {}) {
+    if (!cheias) return quina ? 'Vale a quina, e depois toda cartela cheia ganha, até acabarem as bolas.' : 'Sem quina: toda cartela cheia ganha, até acabarem as bolas.';
+    const cheia = cheias === 1 ? 'a cartela cheia' : `${cheias} prêmios de cartela cheia`;
+    return quina ? `Vale a quina e depois ${cheia}.` : `Sem quina: vale só ${cheia}.`;
+  }
+  // As últimas bolas (a mais nova primeiro). Com uma bola nova, ela entra rolando na frente e as outras andam um lugar, deslizando;
+  // nada é refeito do zero (era isso que fazia a fileira inteira "pular" a cada bola).
+  function ultimas(ul, nums, html) {
+    const tem = [...ul.children].map(li => +li.dataset.n);
+    if (tem.join() === nums.join()) return;
+    if (nums.length && tem.length && tem.slice(0, nums.length - 1).join() === nums.slice(1).join()) {
+      const antes = new Map([...ul.children].map(li => [li, li.getBoundingClientRect().left]));
+      const li = document.createElement('li');
+      li.dataset.n = nums[0]; li.className = 'nova'; li.innerHTML = html(nums[0]);
+      ul.prepend(li);
+      while (ul.children.length > nums.length) ul.lastElementChild.remove();
+      for (const [el, x] of antes) if (el.isConnected) { const dx = x - el.getBoundingClientRect().left; if (dx) el.animate([{ translate: `${dx}px 0` }, { translate: '0 0' }], { duration: 420, easing: 'cubic-bezier(.3,.7,.3,1)' }); }
+    } else ul.innerHTML = nums.map(n => `<li data-n="${n}">${html(n)}</li>`).join('');
   }
   const PREMIOS = [{ nome: 'Quina', grito: 'Quina!', explica: 'uma linha inteira' }, { nome: 'Cartela cheia', grito: 'Bingo!', explica: 'todos os números da cartela' }];
 
@@ -107,5 +130,20 @@ const Bingo = (() => {
     return `<div class="cartela c${c.modo}" data-id="${c.id}">${cab}<div class="numeros">${c.nums.map(casa).join('')}</div></div>`;
   }
 
-  return { MODOS, PREMIOS, cartela, linhas, falta, faltaTexto, fechou, desenhar, pintar, cor, letra, coluna, sorte, embaralhar, faixa, novoId };
+  // O navegador prepara cada efeito visual (degradês, sombras, brilhos, carimbos) na primeira vez que ele aparece,
+  // e era essa preparação que engasgava a primeira bola da noite. Aqui tudo aparece uma vez, quase invisível, antes do jogo.
+  function aquecer(modo, extra = '') {
+    if (aquecer.feito) return;
+    aquecer.feito = true;
+    const c = cartela(modo), d = document.createElement('div');
+    d.setAttribute('aria-hidden', 'true'); d.inert = true;
+    d.style.cssText = 'position:fixed;left:0;top:0;width:min(100vw,660px);opacity:.01;pointer-events:none;z-index:2147483647;display:flex;flex-wrap:wrap;align-items:start;gap:6px';
+    d.innerHTML = `<div class="uma" style="position:relative;width:300px"><span class="falta quente">Falta 1!</span>${desenhar(c, { marc: new Set(c.nums.filter(Boolean).slice(0, 6)), acesas: [0, 1, 2], toca: false })}</div><span class="falta fechou" style="position:static">Fechou!</span>${extra}`;
+    const casas = d.querySelectorAll('.cartela .n:not(.vazio):not(.livre):not(.marcada)');
+    casas[0]?.classList.add('saiu'); casas[1]?.classList.add('agora');
+    document.body.append(d);
+    setTimeout(() => d.remove(), 1600);
+  }
+
+  return { MODOS, PREMIOS, regrasTexto, ultimas, aquecer, cartela, linhas, falta, faltaTexto, fechou, desenhar, pintar, cor, letra, coluna, sorte, embaralhar, faixa, novoId };
 })();

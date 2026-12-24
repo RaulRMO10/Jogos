@@ -334,7 +334,8 @@ svg { flex: none; }
 .mao .carta.sugerida { box-shadow: 0 0 0 3px #6fe0a6, 0 0 22px rgba(111, 224, 166, 0.55), 0 8px 18px rgba(0, 0, 0, 0.4); }
 .mao:not(.pode) .carta { filter: brightness(0.92); }
 .mao .carta.cobrir { filter: brightness(0.75) sepia(0.3); }
-.mao .carta.arrastando { transition: none; z-index: 10; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5); }
+/* Na mão, arrastando: a carta vira uma camada própria e só é levada pela placa de vídeo (sem redesenhar carta e sombra a cada quadro). */
+.mao .carta.arrastando { transition: none; z-index: 10; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5); will-change: transform; }
 .acoes { display: flex; flex-direction: column; align-items: stretch; gap: 8px; justify-self: end; width: 200px; }
 .acoes .botao { width: 100%; }
 

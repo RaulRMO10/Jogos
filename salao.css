@@ -44,7 +44,8 @@
 .salao-lugar.tipo-vazio { opacity: 0.55; }
 .salao-lugar.fora { opacity: 0.6; }
 .salao-av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; color: #fff; background: var(--cor); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12); flex: none; }
-.tipo-aberto .salao-av { background: transparent; border: 1.5px dashed var(--borda-forte); color: var(--texto-2); box-shadow: none; animation: salao-pulsa 1.8s ease-in-out infinite; }
+.tipo-aberto .salao-av { position: relative; background: transparent; border: 1.5px dashed var(--borda-forte); color: var(--texto-2); box-shadow: none; }
+.tipo-aberto .salao-av::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%; border: 1.5px dashed var(--ouro); opacity: 0; pointer-events: none; animation: salao-pulsa 1.8s ease-in-out infinite; }
 .tipo-vazio .salao-av { background: transparent; border: 1.5px solid var(--borda); color: var(--texto-3); box-shadow: none; }
 .voce .salao-av { color: #3a2604; }
 .salao-quem { display: flex; flex-direction: column; min-width: 0; }
@@ -66,7 +67,7 @@
 .salao-recado h2 { margin: 0; }
 .salao-recado p { margin: 0; color: var(--texto-2); line-height: 1.5; }
 
-@keyframes salao-pulsa { 50% { border-color: var(--ouro); color: var(--ouro); } }
+@keyframes salao-pulsa { 50% { opacity: 1; } }
 @keyframes salao-ponto { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 
 @media (max-width: 860px) {
@@ -81,5 +82,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .salao-lugar, .salao-convite, .salao-mesa { animation: none; }
-  .tipo-aberto .salao-av, .salao-pontos i { animation: none; }
+  .tipo-aberto .salao-av, .tipo-aberto .salao-av::after, .salao-pontos i { animation: none; }
 }

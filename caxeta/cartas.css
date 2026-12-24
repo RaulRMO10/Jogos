@@ -57,8 +57,10 @@
 
 /* coringa: filete dourado e um brilho passando */
 .carta.coringa { box-shadow: 0 0 0 2px var(--ouro), 0 0 14px rgba(242, 193, 78, 0.55), 0 3px 8px rgba(0, 0, 0, 0.32); }
-.carta.coringa::before { content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: linear-gradient(115deg, rgba(255, 226, 140, 0) 35%, rgba(255, 226, 140, 0.55) 48%, rgba(255, 226, 140, 0) 62%); background-size: 260% 100%; animation: brilho-coringa 3.4s ease-in-out infinite; }
-@keyframes brilho-coringa { 0% { background-position: 130% 0; } 60%, 100% { background-position: -130% 0; } }
+/* O brilho é uma faixa larga que atravessa a carta só com transformação: a carta não é redesenhada a cada quadro. */
+.carta.coringa { overflow: hidden; }
+.carta.coringa::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 260%; z-index: 2; pointer-events: none; background: linear-gradient(115deg, rgba(255, 226, 140, 0) 35%, rgba(255, 226, 140, 0.55) 48%, rgba(255, 226, 140, 0) 62%); animation: brilho-coringa 3.4s ease-in-out infinite; }
+@keyframes brilho-coringa { 0% { transform: translateX(-80%); } 60%, 100% { transform: translateX(80%); } }
 .carta-estrela { position: absolute; top: 3%; right: 7%; font-size: max(10px, calc(var(--w) * 0.2)); color: #d99a14; text-shadow: 0 1px 0 #fff; line-height: 1; z-index: 3; font-family: system-ui, sans-serif; }
 .carta-vale { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(20, 20, 26, 0.86); color: #ffe3a1; font-family: Outfit, system-ui, sans-serif; font-size: max(9px, calc(var(--w) * 0.19)); font-weight: 700; text-align: center; padding: 1px 0; z-index: 4; }
 

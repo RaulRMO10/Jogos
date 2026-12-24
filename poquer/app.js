@@ -1095,17 +1095,18 @@
     const k = JSON.stringify([vals, P.n, movel, movel && alturaFeltro()]);
     if (box.dataset.k === k) return;
     box.dataset.k = k;
-    box.innerHTML = '';
+    // Cada aposta fica e só troca as fichas quando o valor dela muda: refazer todas a cada lance fazia as outras piscarem.
+    const ja = new Map([...box.children].map(el => [+el.dataset.i, el]));
     vals.forEach((x, i) => {
-      if (!x) return;
+      let el = ja.get(i);
+      ja.delete(i);
+      if (!x) { el?.remove(); return; }
+      if (!el) { el = criarEl('div', 'aposta'); el.dataset.i = i; box.append(el); }
+      if (el.dataset.v !== String(x)) { el.dataset.v = x; el.replaceChildren(pilhaFichas(x), criarEl('span', 'valor', fmt(x))); }
       const pt = pontoAposta(i);
-      const el = criarEl('div', 'aposta');
-      el.dataset.i = i;
       el.style.left = pt.x + '%'; el.style.top = pt.y + '%';
-      el.append(pilhaFichas(x));
-      el.append(criarEl('span', 'valor', fmt(x)));
-      box.append(el);
     });
+    for (const el of ja.values()) el.remove();
   }
 
   function renderCentro() {

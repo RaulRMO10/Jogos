@@ -51,9 +51,11 @@ main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(330px, 34vw, 5
 .c.t { outline: 3px solid var(--tinta); outline-offset: -3px; }
 .c.o { opacity: .5; }
 /* p: fileira apontada pela dica */
-.c.p { box-shadow: 0 2px 0 #a5641d, inset 0 0 0 3px var(--calda); animation: apontar 1.4s ease-in-out infinite; }
-.c.p.g { animation: none; }
-@keyframes apontar { 50% { box-shadow: 0 2px 0 #a5641d, inset 0 0 0 3px var(--calda), 0 0 0 4px color-mix(in srgb, var(--calda) 35%, transparent); } }
+.c.p { position: relative; box-shadow: 0 2px 0 #a5641d, inset 0 0 0 3px var(--calda); }
+/* O anel que pulsa é uma camada que só muda de opacidade (pulsar a sombra redesenhava a fileira a cada quadro). */
+.c.p::after { content: ''; position: absolute; inset: -4px; border-radius: inherit; border: 4px solid color-mix(in srgb, var(--calda) 35%, transparent); opacity: 0; pointer-events: none; animation: apontar 1.4s ease-in-out infinite; }
+.c.p.g::after { animation: none; }
+@keyframes apontar { 50% { opacity: 1; } }
 
 .conversa { display: flex; align-items: center; gap: 14px; }
 #mascote { width: 88px; flex: none; filter: drop-shadow(0 4px 0 rgb(90 40 0 / .16)); }

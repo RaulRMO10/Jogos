@@ -823,55 +823,73 @@
       ${movel ? `<span>Você <b>${eu.pontos}</b></span>` : ''}`;
   }
 
+  // Os lugares ficam na tela e mudam só no que mudou. Recriados a cada lance (e a cada carta da distribuição),
+  // eles refaziam a entrada e piscavam, e a troca da vez perdia a transição.
+  const lugares = new Map(); // i → { el, selos, fan, placa, balao, html: {} }
   function lugarEl(i) {
     const j = P.jogadores[i], Rd = R();
-    const el = criarEl('div', 'lugar');
-    el.dataset.i = i;
-    if (Rd.vez === i && Rd.fase !== 'fim' && !distribuindo) el.classList.add('vez');
-    if (!j.vivo) el.classList.add('fora');
+    let L = lugares.get(i);
+    if (!L) {
+      L = { el: criarEl('div', 'lugar'), selos: criarEl('div', 'selos'), fan: null, placa: criarEl('div', 'placa'), balao: null, html: {} };
+      L.el.dataset.i = i;
+      L.el.append(L.selos, L.placa);
+      lugares.set(i, L);
+    }
+    const cls = 'lugar' + (Rd.vez === i && Rd.fase !== 'fim' && !distribuindo ? ' vez' : '') + (j.vivo ? '' : ' fora') + (foraDaSala.has(i) ? ' sem-sinal' : '');
+    if (L.el.className !== cls) L.el.className = cls;
     const selos = [];
     if (P.dealer === i && Rd.numero) selos.push('<span class="selo dealer" title="Deu as cartas">Deu</span>');
     if (Rd.queimados.includes(i)) selos.push('<span class="selo queimado">Queimado</span>');
     if (!j.vivo) selos.push('<span class="selo fora">Fora</span>');
-    const nivel = i === EU ? '<span class="nivel-chip medio">Você</span>' : foraDaSala.has(i) ? '<span class="nivel-chip caiu">Caiu</span>' : j.humano ? '<span class="nivel-chip amigo">Amigo</span>' : `<span class="nivel-chip ${j.nivel}">${Bots.PERFIS[j.nivel].nome}</span>`;
-    if (foraDaSala.has(i)) el.classList.add('sem-sinal');
-    el.innerHTML = `<div class="selos">${selos.join('')}</div>`;
+    const trocar = (k, alvo, html) => { if (L.html[k] !== html) { L.html[k] = html; alvo.innerHTML = html; } };
+    trocar('selos', L.selos, selos.join(''));
     if (i !== EU) {
-      const fan = criarEl('div', 'leque-verso');
+      if (!L.fan) { L.fan = criarEl('div', 'leque-verso'); L.selos.after(L.fan); }
       const qtd = distribuindo ? distribuindo[i] : Rd.maos[i].length;
-      for (let k = 0; k < qtd; k++) fan.append(Desenho.verso({ pequena: true }));
-      el.append(fan);
-    }
-    const placa = criarEl('div', 'placa', `<span class="avatar" style="--cor:${j.cor}">${(j.nome.trim()[0] || '?').toUpperCase()}</span>
+      while (L.fan.children.length < qtd) L.fan.append(Desenho.verso({ pequena: true }));
+      while (L.fan.children.length > qtd) L.fan.lastChild.remove();
+    } else if (L.fan) { L.fan.remove(); L.fan = null; }
+    const nivel = i === EU ? '<span class="nivel-chip medio">Você</span>' : foraDaSala.has(i) ? '<span class="nivel-chip caiu">Caiu</span>' : j.humano ? '<span class="nivel-chip amigo">Amigo</span>' : `<span class="nivel-chip ${j.nivel}">${Bots.PERFIS[j.nivel].nome}</span>`;
+    trocar('placa', L.placa, `<span class="avatar" style="--cor:${j.cor}">${(j.nome.trim()[0] || '?').toUpperCase()}</span>
       <div class="placa-nome"><b>${escapar(j.nome)}</b>${nivel}</div>
       <div class="pontos"><b>${j.pontos}</b><small>${unidade(j.pontos)}</small></div>`);
-    el.append(placa);
-    const b = baloes[i];
-    if (b) el.append(criarEl('div', 'balao', b === 'pensando' ? '<span class="pensando"><i></i><i></i><i></i></span>' : b));
-    return el;
+    // O balão só nasce de novo (e pula) quando a fala muda.
+    const b = baloes[i], hb = b ? (b === 'pensando' ? '<span class="pensando"><i></i><i></i><i></i></span>' : b) : '';
+    if (L.html.balao !== hb) {
+      L.html.balao = hb;
+      L.balao?.remove(); L.balao = null;
+      if (hb) { L.balao = criarEl('div', 'balao', hb); L.el.append(L.balao); }
+    }
+    return L.el;
+  }
+
+  // Põe os lugares numa caixa sem tirar e repor os que já estão no lugar certo (tirar e repor reinicia as animações).
+  function porLugares(box, is) {
+    const els = is.map(lugarEl);
+    if (els.length !== box.children.length || els.some((el, k) => box.children[k] !== el)) box.replaceChildren(...els);
   }
 
   function renderLugares() {
     const n = P.jogadores.length - 1;
     const pos = posicoes(n);
     const topo = $('#fila-topo'), esq = $('#lado-esq'), dir = $('#lado-dir');
-    topo.innerHTML = ''; esq.innerHTML = ''; dir.innerHTML = '';
     if (movel) {
-      for (let i = n; i >= 1; i--) topo.append(lugarEl(i));
+      const is = [];
+      for (let i = n; i >= 1; i--) is.push(i);
+      porLugares(topo, is); porLugares(esq, []); porLugares(dir, []);
     } else {
       const ordemTopo = ['topo-esq', 'topo', 'topo-dir'];
-      const noTopo = [];
+      const noTopo = [], noEsq = [], noDir = [];
       pos.forEach((p, k) => {
         const i = k + 1;
-        if (p === 'esq') esq.append(lugarEl(i));
-        else if (p === 'dir') dir.append(lugarEl(i));
+        if (p === 'esq') noEsq.push(i);
+        else if (p === 'dir') noDir.push(i);
         else noTopo.push([ordemTopo.indexOf(p), i]);
       });
-      noTopo.sort((a, b) => a[0] - b[0]).forEach(([, i]) => topo.append(lugarEl(i)));
+      porLugares(esq, noEsq); porLugares(dir, noDir);
+      porLugares(topo, noTopo.sort((a, b) => a[0] - b[0]).map(([, i]) => i));
     }
-    const eu = $('#eu');
-    eu.innerHTML = '';
-    if (!movel) eu.append(lugarEl(EU));
+    porLugares($('#eu'), movel ? [] : [EU]);
   }
 
   function renderCentro(op) {
@@ -921,17 +939,18 @@
     const Rd = R(), cx = ctx();
     const cor = $('#coringas');
     const nomes = cx.jokerVale.map(nome).join(' ou ');
-    cor.innerHTML = `<div class="bloco-titulo"><b>Coringas</b><small>O Joker vale ${nomes}</small></div>`;
-    const leque = criarEl('div', 'mini-leque');
-    [cx.jt1, cx.jt1, cx.jt2, cx.jt2, Rd.vira].forEach(c => leque.append(Desenho.carta(c, { pequena: true, coringa: true })));
-    leque.append(Desenho.carta(JOKER, { pequena: true }));
-    cor.append(leque);
+    // Os quadros só são refeitos quando o que mostram muda (refeitos a cada lance, o brilho dos coringas recomeçava aos pulos).
+    const kc = JSON.stringify([nomes, cx.jt1, cx.jt2, Rd.vira]);
+    if (cor.dataset.html !== kc) {
+      cor.dataset.html = kc;
+      cor.innerHTML = `<div class="bloco-titulo"><b>Coringas</b><small>O Joker vale ${nomes}</small></div>`;
+      const leque = criarEl('div', 'mini-leque');
+      [cx.jt1, cx.jt1, cx.jt2, cx.jt2, Rd.vira].forEach(c => leque.append(Desenho.carta(c, { pequena: true, coringa: true })));
+      leque.append(Desenho.carta(JOKER, { pequena: true }));
+      cor.append(leque);
+    }
 
     const rol = $('#roleta');
-    rol.innerHTML = '';
-    if (!P.cfg.roleta.ativa || distribuindo) return;
-    rol.innerHTML = `<div class="bloco-titulo"><b>Roleta</b><small>+${P.cfg.roleta.pontosTrinca} por trinca, +${P.cfg.roleta.pontosQuadra} a quadra na de 10. Sem coringa.</small></div>`;
-    const jogos = criarEl('div', 'mini-jogos');
     const mao = Rd.maos[EU];
     const tem = j => {
       const precisa = new Map();
@@ -939,7 +958,15 @@
       for (const [s, k] of precisa) if (mao.filter(c => c === s).length < k) return false;
       return true;
     };
-    const ids = [...Rd.roleta.trincas, ...(Rd.roleta.quadra !== null ? [Rd.roleta.quadra] : [])];
+    const ativa = !!(P.cfg.roleta.ativa && !distribuindo && Rd.roleta);
+    const ids = ativa ? [...Rd.roleta.trincas, ...(Rd.roleta.quadra !== null ? [Rd.roleta.quadra] : [])] : [];
+    const kr = JSON.stringify(ativa ? [P.cfg.roleta.pontosTrinca, P.cfg.roleta.pontosQuadra, ids, ids.map(id => !!(P.dicas && tem(Regras.JOGOS[id])))] : 0);
+    if (rol.dataset.html === kr) return;
+    rol.dataset.html = kr;
+    rol.innerHTML = '';
+    if (!ativa) return;
+    rol.innerHTML = `<div class="bloco-titulo"><b>Roleta</b><small>+${P.cfg.roleta.pontosTrinca} por trinca, +${P.cfg.roleta.pontosQuadra} a quadra na de 10. Sem coringa.</small></div>`;
+    const jogos = criarEl('div', 'mini-jogos');
     ids.forEach((id, k) => {
       const j = Regras.JOGOS[id];
       const g = criarEl('div', 'mini-jogo' + (k === 3 ? ' quadra' : '') + (P.dicas && tem(j) ? ' feito' : ''));
@@ -1189,12 +1216,13 @@
       arrasto.el.classList.add('arrastando');
       const m = $('#mao').getBoundingClientRect(), r = arrasto.el.getBoundingClientRect();
       arrasto.ox = arrasto.x0 - r.left; arrasto.oy = arrasto.y0 - r.top;
-      arrasto.m = m;
+      // Medidas tiradas uma vez só, no começo: medir a cada movimento obrigava o navegador a refazer a página no meio do arraste.
+      arrasto.m = m; arrasto.h = arrasto.el.offsetHeight; arrasto.lixo = $('#lixo').getBoundingClientRect();
     }
     const { m } = arrasto;
-    arrasto.el.style.transform = `translate(${e.clientX - m.left - arrasto.ox}px, ${e.clientY - arrasto.oy - (m.bottom - arrasto.el.offsetHeight)}px) rotate(0deg) scale(1.04)`;
+    arrasto.el.style.transform = `translate(${e.clientX - m.left - arrasto.ox}px, ${e.clientY - arrasto.oy - (m.bottom - arrasto.h)}px) rotate(0deg) scale(1.04)`;
     const lixo = $('#lixo');
-    const sobreLixo = dentro(e, lixo.getBoundingClientRect(), 24);
+    const sobreLixo = dentro(e, arrasto.lixo, 24);
     lixo.classList.toggle('alvo', sobreLixo && minhaVez() && R().fase === 'descartar');
     // reordena enquanto arrasta
     const novo = indicePorX(e.clientX - m.left - arrasto.ox + medidas.cw / 2);
