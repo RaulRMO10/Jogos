@@ -48,12 +48,13 @@ h1 { font-family: Fredoka, sans-serif; font-weight: 700; font-size: 25px; backgr
 .campo input:not([type=radio]) { width: 100%; height: 52px; padding: 0 16px; border-radius: 15px; border: 2px solid #e6d6b4; background: #fff; color: #2b2233; font-size: 18px; outline: none; transition: border-color .2s; }
 .campo input:focus { border-color: #8e4ec6; }
 #i-sala { text-transform: uppercase; letter-spacing: .3em; font-family: Fredoka, sans-serif; font-weight: 600; font-size: 24px; text-align: center; }
-.quantas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.quantas { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .quantas label { position: relative; }
 .quantas input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
-.quantas span { display: grid; place-items: center; height: 52px; border-radius: 15px; background: #efe3c9; color: #5b4a63; font-family: Fredoka, sans-serif; font-weight: 600; font-size: 22px; transition: background-color .2s, color .2s, scale .2s var(--mola); }
+.quantas span { display: grid; place-items: center; height: 50px; border-radius: 14px; background: #efe3c9; color: #5b4a63; font-family: Fredoka, sans-serif; font-weight: 600; font-size: 22px; transition: background-color .2s, color .2s, scale .2s var(--mola); }
 .quantas input:checked + span { background: #8e4ec6; color: #fff; scale: 1.05; }
 .quantas input:focus-visible + span { outline: 3px solid var(--ouro); outline-offset: 2px; }
+.campo .nota { font-size: 13px; line-height: 1.35; color: #8a7a8f; margin-top: 2px; }
 .erro { color: #b3261e; font-weight: 500; min-height: 1px; text-align: center; }
 .erro:empty { display: none; }
 .forte { display: inline-flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 24px; border-radius: 18px; font-family: Fredoka, sans-serif; font-weight: 600; font-size: 20px; color: #3a2600; background: linear-gradient(#ffd34d, #f5a800); box-shadow: 0 5px 0 #b87700, 0 12px 24px -8px rgb(255 170 0 / .55); transition: translate .1s, box-shadow .1s; }
@@ -68,6 +69,21 @@ h1 { font-family: Fredoka, sans-serif; font-weight: 700; font-size: 25px; backgr
 .bola > span small { font-size: .5em; color: var(--c); }
 .bola.vazia { --c: #6b5a8c; opacity: .6; }
 .bola-vez .bola { --t: 92px; }
+/* O globinho: parado até a mesa sortear; gira, as bolinhas pulam, e a bola nova sai dele. */
+.globinho { width: 92px; height: 92px; flex: none; }
+.globinho svg { width: 100%; height: 100%; overflow: visible; }
+.globinho .pe { fill: none; stroke: #c99a3b; stroke-width: 4; stroke-linecap: round; }
+.globinho .base { fill: #8a4a1f; }
+.globinho .fundo { fill: rgb(60 35 120 / .55); }
+.globinho .raios { fill: none; stroke: rgb(255 214 120 / .5); stroke-width: 1.6; transform-origin: 50px 44px; }
+.globinho .aro { fill: none; stroke: #e0a73a; stroke-width: 4; }
+.globinho .miolo { fill: #e0a73a; }
+.globinho.girando svg { animation: tremer .1s linear infinite alternate; }
+.globinho.girando .raios { animation: girar-globo .38s linear infinite; }
+.globinho.girando .bolinha { animation: pular-globo .28s ease-in-out infinite alternate; animation-delay: var(--d); }
+@keyframes girar-globo { to { rotate: 360deg; } }
+@keyframes pular-globo { to { translate: var(--x) var(--y); } }
+@keyframes tremer { from { translate: -1px 0; } to { translate: 1px .5px; } }
 .placa-texto { display: grid; gap: 6px; flex: 1; }
 .valendo { font-size: 14px; color: var(--apagado); }
 .valendo b { color: var(--ouro); font-family: Fredoka, sans-serif; font-size: 18px; font-weight: 600; }
@@ -101,8 +117,14 @@ h1 { font-family: Fredoka, sans-serif; font-weight: 700; font-size: 25px; backgr
 .cartelas.muitas[data-modo="75"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .cartelas .cartela { transition: box-shadow .3s; }
 .cartelas .cartela.fechada { box-shadow: 0 5px 0 #d8c7a3, 0 0 0 3px var(--ouro), 0 0 30px rgb(255 194 26 / .55); }
+/* De 3 cartelas para cima, duas por linha no celular (três na tela larga): dá para ver todas sem rolar muito. */
+.cartelas.tres[data-modo="75"] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 10px; }
+.cartelas.tres .cartela { padding: 7px; border-radius: 14px; }
+.cartelas.tres .cartela::before { inset: 3px; border-radius: 11px; }
+.cartelas.tres .n { border-width: 1.5px; }
+.cartelas.tres .falta { font-size: 11px; padding: 1px 8px; right: 8px; }
 .cartelas.previa .uma { opacity: .82; }
-.cartelas.previa .uma:first-child::before { content: "Suas cartelas desta rodada"; display: block; text-align: center; font-size: 13px; color: var(--apagado); margin-bottom: 8px; }
+.cartelas.previa::before { content: "Suas cartelas desta rodada"; grid-column: 1 / -1; text-align: center; font-size: 13px; color: var(--apagado); margin-bottom: -6px; }
 .c90 .cab90 span { font-size: 4cqi; }
 .dica-tela { text-align: center; font-size: 13px; color: var(--apagado); margin-top: 18px; }
 
@@ -159,4 +181,4 @@ h1 { font-family: Fredoka, sans-serif; font-weight: 700; font-size: 25px; backgr
 .sair { min-height: 46px; border-radius: 14px; color: #b3261e; font-weight: 600; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
-@media (min-width: 640px) { .bola-vez .bola { --t: 110px; } .tela { padding-top: 52px; } }
+@media (min-width: 640px) { .bola-vez .bola { --t: 110px; } .bola-vez .globinho { width: 110px; height: 110px; } .tela { padding-top: 52px; } .cartelas.tres[data-modo="75"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

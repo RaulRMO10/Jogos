@@ -16,7 +16,8 @@
   const novoId = () => Array.from({ length: 14 }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Bingo.sorte(36)]).join('');
   let EU = guarda.ler('eu', null);
   if (!EU || !/^[a-z0-9]{6,32}$/.test(EU.id || '')) EU = { id: novoId(), nome: '', quer: 1 };
-  let sozinho = guarda.ler('sozinho', false);
+  // Marcar sozinho vem ligado (com várias cartelas ninguém perde número); a chave no rodapé desliga.
+  let sozinho = guarda.ler('sozinho', true);
   // Pela internet ninguém escuta a voz da mesa: o próprio celular canta as bolas (dá para desligar).
   const emCasa = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
   let voz = guarda.ler('voz', !emCasa);
@@ -49,7 +50,7 @@
     u.lang = 'pt-BR'; if (vozPt) u.voice = vozPt; u.rate = 0.95;
     try { speechSynthesis.cancel(); speechSynthesis.speak(u); } catch { /* sem voz */ }
   }
-  function som(tipo) {
+  function som(tipo, valor = 0) {
     if (!audio || audio.state !== 'running') return;
     const a = audio, t = a.currentTime;
     const tom = (f, q, d, tp = 'triangle', v = 0.14) => { const o = a.createOscillator(), g = a.createGain(); o.type = tp; o.frequency.setValueAtTime(f, t + q); g.gain.setValueAtTime(v, t + q); g.gain.exponentialRampToValueAtTime(0.001, t + q + d); o.connect(g).connect(a.destination); o.start(t + q); o.stop(t + q + d + 0.02); };
@@ -58,6 +59,16 @@
     else if (tipo === 'outro') { tom(660, 0, 0.16, 'sine', 0.08); tom(880, 0.12, 0.22, 'sine', 0.08); }
     else if (tipo === 'errou') { tom(233, 0, 0.22, 'sawtooth', 0.05); tom(185, 0.2, 0.3, 'sawtooth', 0.05); }
     else if (tipo === 'marca') { tom(1200 + Math.random() * 200, 0, 0.05, 'sine', 0.04); }
+    else if (tipo === 'pronto') [784, 988, 1175].forEach((f, i) => tom(f, i * 0.09, 0.22, 'triangle', 0.1));
+    else if (tipo === 'chocalho') {
+      // As bolinhas batendo no globo: estalos de ruído, bem baixinho (o PC é que faz barulho).
+      const dur = valor || 1, buf = a.createBuffer(1, Math.ceil(a.sampleRate * dur), a.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const fonte = a.createBufferSource(), f = a.createBiquadFilter(), vol = a.createGain();
+      fonte.buffer = buf; f.type = 'bandpass'; f.frequency.value = 2800; f.Q.value = 1.4; vol.gain.value = 0.0001;
+      for (let k = 0, fim = Math.round(dur / 0.045); k < fim; k++) { const q = t + k * 0.045 + Math.random() * 0.02; vol.gain.setValueAtTime(0.0001, q); vol.gain.linearRampToValueAtTime(0.03 + Math.random() * 0.06, q + 0.004); vol.gain.exponentialRampToValueAtTime(0.0001, q + 0.03); }
+      fonte.connect(f).connect(vol).connect(a.destination); fonte.start(t); fonte.stop(t + dur);
+    }
   }
 
   // ---------- telas ----------
@@ -69,7 +80,7 @@
     $('sala-cod').textContent = codigo;
   }
 
-  const QUANTAS = [1, 2, 3, 4];
+  const QUANTAS = [1, 2, 3, 4, 5, 6];
   const montarQuantas = (onde, valor) => { $(onde).innerHTML = QUANTAS.map(q => `<label><input type="radio" name="${onde}" value="${q}" ${q === valor ? 'checked' : ''}><span>${q}</span></label>`).join(''); };
   const lerQuantas = onde => +($(onde).querySelector('input:checked')?.value || 1);
 
@@ -143,9 +154,13 @@
     } else if (m.tipo === 'fechou') recado('A mesa fechou', 'O PC encerrou o Bingo. Quando abrirem de novo, é só entrar.');
     else if (m.t === 'cheia') recado('A mesa está cheia', `Esta mesa já tem ${m.max} celulares. Peça para alguém sair, ou abram outra mesa.`, 'Tentar de novo');
     else if (m.t === 'tirado') recado('Você saiu da mesa', 'O PC tirou você desta mesa. Se foi engano, entre de novo.');
+    else if (m.t === 'girando') { if (S?.fase === 'jogo' && !calmo.matches && !document.hidden) girarGlobinho(4000, true); }
     else if (m.t === 'aviso') {
+      // O aviso da mesa é a resposta ao grito: o botão volta.
       aviso(m.texto, m.tipo);
-      if (m.tipo === 'erro') { vibrar([90, 60, 90]); som('errou'); gritando = 0; pintarGrito(); }
+      gritando = 0;
+      if (m.tipo === 'erro') { vibrar([90, 60, 90]); som('errou'); }
+      pintarGrito();
     } else if (m.t === 'estado') receber(m);
   }
 
@@ -164,15 +179,19 @@
 
     const ids = S.eu.cartelas.map(c => c.id).join(',');
     if (ids !== cartelasDe) { cartelasDe = ids; montarCartelas(); }
+    // Rodada nova (ou acabou de entrar): tudo o que já saiu aparece de uma vez, sem globinho.
+    if (antes?.rodada !== S.rodada || S.fase === 'sala' || S.bolas.length < mostradas) { pararGiro(); mostradas = S.bolas.length; }
 
     if (S.fase === 'sala') {
       mostrarEspera('Esperando o PC começar a rodada');
       $('faixa').hidden = true;
     } else {
       $('espera').hidden = true; $('placa').hidden = false;
-      const nova = S.bolas.length > (antes?.rodada === S.rodada ? antes.bolas.length : S.bolas.length);
-      placa(nova);
-      if (nova) { som('bola'); cantar(S.bolas.at(-1)); }
+      const nova = S.bolas.length > mostradas;
+      if (!nova) placa(false);
+      else if (calmo.matches || document.hidden) soltar();
+      else if (giro && giroMesa) soltar(); // o globo do PC já girou com o daqui: a bola cai agora
+      else if (!giro) girarGlobinho(700, false); // chegou sem aviso: um giro curto e a bola sai
       // A festa da quina sai da frente sozinha: a rodada continua valendo a cartela cheia.
       if (festaDe === 0 && !$('festa-cel').hidden) {
         if (nova) $('festa-cel').hidden = true;
@@ -193,10 +212,40 @@
   }
 
   const bolaHtml = n => `<div class="bola" style="--c:${Bingo.cor(n, S.modo)}"><span>${S.modo === 75 ? `<small>${Bingo.letra(n, 75)}</small>` : ''}${n}</span></div>`;
+
+  // ---------- o globinho ----------
+  // Gira junto com o globo do PC (a mesa avisa quando começa) e a bola nova sai dele. Até sair, ela não aparece nem marca.
+  const BOLINHAS = [[38, 69, '#2d7be0'], [50, 71, '#e5484d'], [62, 68, '#8e4ec6'], [44, 61, '#1f9d5c'], [56, 61, '#ec7f00'], [33, 60, '#ffc21a'], [67, 59, '#0f9fb3'], [50, 53, '#d6409f']];
+  const GLOBINHO = `<div class="globinho" aria-hidden="true"><svg viewBox="0 0 100 100"><path class="pe" d="M36 68 26 92M64 68l10 24"/><rect class="base" x="16" y="89" width="68" height="8" rx="4"/><circle class="fundo" cx="50" cy="44" r="33"/>${BOLINHAS.map(([x, y, c], i) => `<circle class="bolinha" cx="${x}" cy="${y}" r="5.2" fill="${c}" style="--x:${((i % 3) - 1) * 9}px;--y:${-14 - ((i * 7) % 20)}px;--d:${-i * 0.07}s"/>`).join('')}<g class="raios"><path d="M50 11v66M17 44h66M26.7 20.7l46.6 46.6M73.3 20.7 26.7 67.3"/><circle cx="50" cy="44" r="20"/></g><circle class="aro" cx="50" cy="44" r="33"/><circle class="miolo" cx="50" cy="44" r="4.5"/></svg></div>`;
+  let mostradas = 0, giro = 0, giroMesa = false;
+  function girarGlobinho(ms, daMesa) {
+    clearTimeout(giro);
+    giroMesa = daMesa;
+    const v = $('bola-vez');
+    if (!v.querySelector('.globinho')) v.innerHTML = GLOBINHO;
+    v.firstElementChild.classList.add('girando');
+    som('chocalho', Math.min(1.4, ms / 1000));
+    // Vindo da mesa, a bola chega quando cair lá; se não vier (alguém gritou), o globinho para sozinho.
+    giro = setTimeout(soltar, ms);
+  }
+  function pararGiro() { clearTimeout(giro); giro = 0; giroMesa = false; }
+  // A bola sai do globinho: aparece, toca, é cantada e marca nas cartelas.
+  function soltar() {
+    pararGiro();
+    if (!S || S.fase === 'sala') return;
+    const nova = S.bolas.length > mostradas;
+    mostradas = S.bolas.length;
+    placa(nova);
+    if (nova) { som('bola'); cantar(S.bolas.at(-1)); }
+    pintar();
+  }
+
   function placa(nova) {
-    const b = S.bolas, ult = b.at(-1);
-    $('bola-vez').innerHTML = ult ? bolaHtml(ult) : '<div class="bola vazia"><span>?</span></div>';
-    if (nova && !calmo.matches) $('bola-vez').firstElementChild.animate([{ translate: '0 -60px', scale: 0.4, rotate: '-120deg', opacity: 0 }, { translate: '0 4px', scale: 1.06, rotate: '6deg', opacity: 1, offset: 0.7 }, { translate: '0 0', scale: 1, rotate: '0deg' }], { duration: 560, easing: 'cubic-bezier(.3,.7,.3,1)' });
+    const b = S.bolas.slice(0, mostradas), ult = b.at(-1);
+    if (!giro) {
+      $('bola-vez').innerHTML = ult ? bolaHtml(ult) : GLOBINHO;
+      if (nova && ult && !calmo.matches) $('bola-vez').firstElementChild.animate([{ translate: '0 20px', scale: 0.25, rotate: '-170deg', opacity: 0.3 }, { translate: '0 -8px', scale: 1.1, rotate: '8deg', opacity: 1, offset: 0.65 }, { translate: '0 0', scale: 1, rotate: '0deg' }], { duration: 560, easing: 'cubic-bezier(.3,.7,.3,1)' });
+    }
     $('ultimas').innerHTML = b.slice(-6, -1).reverse().map(n => `<li>${bolaHtml(n)}</li>`).join('');
     const p = Bingo.PREMIOS[S.etapa];
     $('valendo').innerHTML = S.fase === 'fim' ? 'Fim da rodada' : S.pausado ? 'Sorteio <b>pausado</b>' : `Valendo <b>${p.nome}</b>`;
@@ -205,7 +254,7 @@
   }
 
   // ---------- as cartelas ----------
-  const saiu = () => new Set(S?.bolas || []);
+  const saiu = () => new Set((S?.bolas || []).slice(0, mostradas));
   const marcadasDe = c => {
     if (S.fase === 'sala') return new Set();
     const s = saiu();
@@ -221,24 +270,18 @@
   function montarCartelas() {
     const v = $('cartelas');
     v.classList.toggle('muitas', S.eu.cartelas.length > 1);
+    v.classList.toggle('tres', S.eu.cartelas.length > 2);
     v.dataset.modo = S.modo;
-    v.innerHTML = S.eu.cartelas.map(c => `<div class="uma">${Bingo.desenhar(c, { toca: true, dono: S.eu.nome })}</div>`).join('');
+    v.innerHTML = S.eu.cartelas.map(c => `<div class="uma"><span class="falta" hidden></span>${Bingo.desenhar(c, { toca: true, dono: S.eu.nome })}</div>`).join('');
   }
-  // Atualiza as marcas sem redesenhar a cartela: assim só o carimbo novo anima.
+  // Atualiza as marcas sem redesenhar a cartela: assim só o carimbo novo anima. Cada cartela mostra quanto falta.
   function pintar() {
     if (!S) return;
-    const viva = S.fase === 'jogo';
+    const viva = S.fase === 'jogo', s = saiu(), ult = mostradas ? S.bolas[mostradas - 1] : 0, et = etapaDoGrito();
     $('cartelas').classList.toggle('previa', S.fase === 'sala');
     for (const c of S.eu.cartelas) {
       const el = $('cartelas').querySelector(`.cartela[data-id="${c.id}"]`);
-      if (!el) continue;
-      const marc = marcadasDe(c), acesas = new Set(acesasDe(c));
-      el.querySelectorAll('.n').forEach((b, i) => {
-        const n = c.nums[i];
-        if (n) { const m = marc.has(n); b.classList.toggle('marcada', m); b.setAttribute('aria-pressed', m); }
-        b.classList.toggle('linha', acesas.has(i));
-      });
-      el.classList.toggle('fechada', viva && !!Bingo.fechou(c, marc, etapaDoGrito()));
+      if (el) Bingo.pintar(el, c, marcadasDe(c), { saiu: s, ult, viva, et, acesas: acesasDe(c) });
     }
     pintarGrito();
   }
@@ -254,6 +297,8 @@
     else if (S.eu.espera > 0) { b.disabled = true; b.textContent = `Espere ${e(S.eu.espera, 'bola', 'bolas')}`; }
     else { b.disabled = false; b.textContent = Bingo.PREMIOS[et].grito; }
     $('i-sozinho').checked = sozinho;
+    // Fechou uma cartela: o celular chama (uma vez por prêmio), para ninguém deixar passar.
+    if (pronto && !S.conf?.minha && !gritando && !jaVi('pronto' + et)) { vi('pronto' + et); vibrar([90, 50, 90]); som('pronto'); aviso(`Fechou! Aperte “${Bingo.PREMIOS[et].grito}”`); }
   }
 
   let avisouToque = 0;
@@ -265,7 +310,7 @@
     if (S.fase === 'sala') { aviso('A rodada ainda não começou. Quando o PC sortear, é só marcar.'); return; }
     if (S.fase === 'fim') return;
     if (sozinho) { if (Date.now() - avisouToque > 4000) { avisouToque = Date.now(); aviso('As marcas estão no automático. Desligue “Marcar sozinho” para marcar com o dedo.'); } return; }
-    if (!S.bolas.includes(n)) {
+    if (!saiu().has(n)) {
       vibrar(40);
       if (!calmo.matches) b.animate([{ translate: '0 0' }, { translate: '-5px 0' }, { translate: '5px 0' }, { translate: '-3px 0' }, { translate: '0 0' }], { duration: 280 });
       if (Date.now() - avisouToque > 2500) { avisouToque = Date.now(); aviso(`O ${n} ainda não saiu.`, 'erro'); }
@@ -286,11 +331,24 @@
   $('b-gritar').addEventListener('click', async () => {
     if (!S || S.fase !== 'jogo') return;
     acordarSom();
+    const et = etapaDoGrito(), s = saiu();
+    // Ainda não fechou: o celular só diz quanto falta, sem castigo. Fechou mas faltou marcar algum número: marca e grita.
+    if (!S.eu.cartelas.some(c => Bingo.fechou(c, marcadasDe(c), et))) {
+      const c = S.eu.cartelas.find(x => Bingo.fechou(x, new Set(x.nums.filter(n => n && s.has(n))), et));
+      if (!c) {
+        vibrar(40);
+        aviso(`Ainda não fechou: ${Bingo.faltaTexto(Math.min(...S.eu.cartelas.map(x => Bingo.falta(x, s)[et ? 'cheia' : 'quina'])))} na sua melhor cartela.`);
+        return;
+      }
+      marcas.m[c.id] = c.nums.filter(n => n && s.has(n)); guarda.gravar('marcas', marcas);
+      if (!jaVi('pronto' + et)) vi('pronto' + et); // já está gritando: não precisa chamar
+      pintar();
+    }
     const m = {};
     for (const c of S.eu.cartelas) m[c.id] = [...marcadasDe(c)];
     gritando = Date.now(); pintarGrito();
     vibrar(30);
-    const ok = await mandar({ t: 'grito', marcas: m });
+    const ok = await mandar({ t: 'grito', marcas: m, etapa: et });
     if (!ok) { gritando = 0; aviso('Não consegui falar com a mesa. Confira o Wi-Fi e grite de novo.', 'erro'); }
     setTimeout(() => { if (gritando && Date.now() - gritando >= 4000) { gritando = 0; pintarGrito(); } }, 4100);
     pintarGrito();

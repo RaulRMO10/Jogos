@@ -14,12 +14,13 @@
   // Os jogadores do computador: nome e o tempo que levam para perceber que fecharam (em segundos).
   const ROBOS = [['Vó Cida', 2.6], ['Seu Juca', 1.5], ['Tia Lena', 2.1], ['Dudu', 1.0], ['Dona Marlene', 3.1], ['Zeca', 1.8], ['Rosinha', 2.3], ['Professor Vavá', 1.2]];
   const RITMOS = [[0, 'Eu sorteio'], [5, 'A cada 5 s'], [8, 'A cada 8 s'], [12, 'A cada 12 s']];
-  const MAX_CEL = 30; // celulares por mesa: o Bingo aguenta muita gente, o teto só protege o servidor
+  const MAX_CARTELAS = 6; // por pessoa, no celular e neste PC
+  const MAX_CEL = 60; // celulares por mesa (o mesmo teto do servidor): o Bingo aguenta muita gente, o teto só protege o servidor
   const JANELA = 6000; // depois do primeiro grito, quanto tempo os outros ainda podem gritar a mesma bola
   const ICONE_ROBO = '<svg viewBox="0 0 24 24"><path d="M11 2h2v3h4a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4zM8.5 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm7 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM9 15.5h6v1.5H9zM1 10h2v5H1zm20 0h2v5h-2z"/></svg>';
   const ICONE_PC = '<svg viewBox="0 0 24 24"><path d="M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-7v2h3v2H7v-2h3v-2H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v9h16V6z"/></svg>';
 
-  const PADRAO = { v: 1, codigo: '', chave: '', modo: 75, ritmo: 8, bots: 2, noPC: 0, voz: true, som: true, pcSozinho: false, fase: 'sala', jogadores: {}, rodada: null, placar: {} };
+  const PADRAO = { v: 1, codigo: '', chave: '', modo: 75, ritmo: 8, bots: 2, noPC: 0, voz: true, som: true, pcAuto: true, fase: 'sala', jogadores: {}, rodada: null, placar: {} };
   let M = { ...PADRAO, ...guarda.ler('mesa', {}) };
   if (M.v !== 1) M = { ...PADRAO };
   const salvar = () => guarda.gravar('mesa', M);
@@ -123,7 +124,7 @@
 
   function tratar(id, msg) {
     if (msg.t === 'oi') {
-      const nome = String(msg.nome || '').replace(/\s+/g, ' ').trim().slice(0, 18) || 'Jogador', quer = Math.max(1, Math.min(4, msg.quer | 0 || 1));
+      const nome = String(msg.nome || '').replace(/\s+/g, ' ').trim().slice(0, 18) || 'Jogador', quer = Math.max(1, Math.min(MAX_CARTELAS, msg.quer | 0 || 1));
       let j = M.jogadores[id];
       if (!j && celulares().length >= MAX_CEL) { conexao?.mandar(id, { t: 'cheia', max: MAX_CEL }); return; }
       if (!j) {
@@ -135,7 +136,7 @@
         if (quer !== j.quer) { j.quer = quer; if (M.fase === 'sala') dar(j); }
       }
       salvar(); render(); enviarPara(id);
-    } else if (msg.t === 'grito') gritou(id, msg.marcas || {});
+    } else if (msg.t === 'grito') gritou(id, msg.marcas || {}, Number.isInteger(msg.etapa) ? msg.etapa : null);
     else if (msg.t === 'sair' && M.jogadores[id]?.tipo === 'cel') { delete M.jogadores[id]; salvar(); render(); espalhar(); }
   }
 
@@ -164,7 +165,7 @@
 
   // ---------- som e voz ----------
   let audio;
-  function som(tipo) {
+  function som(tipo, valor = 0) {
     if (!M.som) return;
     try {
       audio ??= new AudioContext();
@@ -172,13 +173,14 @@
       const tom = (f, q, d, tp = 'sine', v = 0.12) => { const o = a.createOscillator(), g = a.createGain(); o.type = tp; o.frequency.setValueAtTime(f, t + q); g.gain.setValueAtTime(v, t + q); g.gain.exponentialRampToValueAtTime(0.001, t + q + d); o.connect(g).connect(a.destination); o.start(t + q); o.stop(t + q + d + 0.02); };
       if (tipo === 'chocalho') {
         // As bolas batendo no globo: estalos de ruído, cada um com um volume.
-        const dur = 1.15, buf = a.createBuffer(1, Math.ceil(a.sampleRate * dur), a.sampleRate), d = buf.getChannelData(0);
+        const dur = valor || 1.15, buf = a.createBuffer(1, Math.ceil(a.sampleRate * dur), a.sampleRate), d = buf.getChannelData(0);
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
         const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
         s.buffer = buf; f.type = 'bandpass'; f.frequency.value = 2800; f.Q.value = 1.4; g.gain.value = 0.0001;
-        for (let k = 0; k < 28; k++) { const q = t + k * 0.039 + Math.random() * 0.018; g.gain.setValueAtTime(0.0001, q); g.gain.linearRampToValueAtTime(0.06 + Math.random() * 0.12, q + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, q + 0.032); }
+        for (let k = 0, fim = Math.round(dur / 0.041); k < fim; k++) { const q = t + k * 0.039 + Math.random() * 0.018; g.gain.setValueAtTime(0.0001, q); g.gain.linearRampToValueAtTime(0.06 + Math.random() * 0.12, q + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, q + 0.032); }
         s.connect(f).connect(g).connect(a.destination); s.start(t); s.stop(t + dur);
-      } else if (tipo === 'bola') { tom(392, 0, 0.1, 'triangle', 0.12); tom(784, 0.06, 0.22, 'sine', 0.09); }
+      } else if (tipo === 'quique') { const v = 0.05 + 0.13 * valor; tom(165, 0, 0.1, 'triangle', v); tom(540, 0, 0.03, 'square', v * 0.2); }
+      else if (tipo === 'bola') { tom(392, 0, 0.1, 'triangle', 0.12); tom(784, 0.06, 0.22, 'sine', 0.09); }
       else if (tipo === 'entrou') { tom(660, 0, 0.1); tom(990, 0.08, 0.18); }
       else if (tipo === 'quina') [523, 659, 784, 1047].forEach((f, i) => tom(f, i * 0.1, 0.32, 'triangle', 0.12));
       else if (tipo === 'bingo') [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tom(f, i * 0.11, 0.38, 'triangle', 0.12));
@@ -201,9 +203,12 @@
 
   // ---------- o globo ----------
   // Um tambor de arame que gira com as bolas dentro. As bolas caem, batem e são levadas pela parede.
+  // Quando ele para, uma bola desce pela bica, cai na bandeja, quica e mostra o número.
   const globo = (() => {
-    const cv = $('globo'), g = cv.getContext('2d'), W = cv.width, H = cv.height, cx = W / 2, cy = H * 0.43, R = W * 0.34, rb = W * 0.036;
-    let ang = 0, vel = 0.5, alvo = 0.5, bolas = [], antes = performance.now(), saindo = null, tremor = 0;
+    const cv = $('globo'), g = cv.getContext('2d'), W = cv.width, H = cv.height, cx = W / 2, cy = H * 0.375, R = W * 0.325, rb = W * 0.036;
+    const baseY = H * 0.905, aroY = H * 0.872, aroX = rb * 3.1, rf = rb * 1.75, pouso = baseY - 7 - rf, bica = cy + R - rb;
+    // Parado entre um sorteio e outro: só gira quando alguém clica (ou quando chega a hora, no sorteio automático).
+    let ang = 0, vel = 0, alvo = 0, bolas = [], antes = performance.now(), saindo = null, tremor = 0;
     function encher(qtd) {
       bolas = Array.from({ length: Math.min(qtd, 30) }, () => {
         const n = 1 + Bingo.sorte(M.modo), a = Math.random() * Math.PI * 2, d = Math.random() * R * 0.55;
@@ -234,15 +239,48 @@
           if (vr < 0) { const k = vr * 0.92; a.vx += k * nx; a.vy += k * ny; b.vx -= k * nx; b.vy -= k * ny; }
         }
       }
-      if (saindo) { saindo.t += dt; saindo.y += 900 * dt * saindo.t * 4; if (saindo.t > 0.35) saindo = null; }
+      if (saindo) cair(saindo, dt);
     }
-    const pintaBola = (x, y, c, r = rb) => {
+    // A bola sorteada: vai até a bica (brilhando), cai pela bica crescendo (vem para a frente), quica na bandeja e para.
+    function cair(s, dt) {
+      s.t += dt;
+      if (s.fase === 'vai') {
+        const k = Math.min(1, s.t / 0.18), e = k * k * (3 - 2 * k);
+        s.x = s.x0 + (cx - s.x0) * e; s.y = s.y0 + (bica - s.y0) * e;
+        if (k === 1) { s.fase = 'cai'; s.t = 0; s.vy = 160; }
+      } else if (s.fase === 'cai') {
+        s.vy += 2600 * dt; s.y += s.vy * dt;
+        if (!s.quiques) s.r = rb + (rf - rb) * Math.max(0, Math.min(1, (s.y - bica) / (pouso - bica)));
+        if (s.y >= pouso) {
+          s.y = pouso; s.r = rf;
+          if (s.vy > 150 && s.quiques < 3) { s.aoBater?.(Math.min(1, s.vy / 800)); s.vy *= -0.36; s.quiques++; tremor = Math.max(tremor, 2.5); }
+          else { s.fase = 'pousou'; s.t = 0; }
+        }
+      } else if (s.t > 0.22) s.fim?.();
+    }
+    const pintaBola = (x, y, c, r = rb, n = 0) => {
       const gr = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
       gr.addColorStop(0, '#fff'); gr.addColorStop(0.25, c); gr.addColorStop(1, '#00000099');
       g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
       g.fillStyle = gr; g.fill();
-      g.fillStyle = 'rgba(255,255,255,.92)'; g.beginPath(); g.arc(x + r * 0.05, y + r * 0.05, r * 0.42, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.94)'; g.beginPath(); g.arc(x + r * 0.05, y + r * 0.05, r * (n ? 0.6 : 0.42), 0, Math.PI * 2); g.fill();
+      if (n) {
+        g.fillStyle = '#241a2e'; g.font = `700 ${Math.round(r * 0.66)}px Fredoka, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(n, x + r * 0.05, y + r * 0.09);
+      }
     };
+    // A bandeja de madeira onde a bola cai: o fundo antes da bola, a frente depois (a bola fica dentro).
+    function bandeja(frente) {
+      if (!frente) {
+        g.fillStyle = '#4a220c'; g.beginPath(); g.ellipse(cx, aroY, aroX, 13, 0, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = '#e8b54f'; g.lineWidth = 4; g.beginPath(); g.ellipse(cx, aroY, aroX, 13, 0, Math.PI, Math.PI * 2); g.stroke();
+        return;
+      }
+      const madeira = g.createLinearGradient(0, aroY, 0, aroY + 34);
+      madeira.addColorStop(0, '#d9a640'); madeira.addColorStop(1, '#8a5a12');
+      g.fillStyle = madeira; g.beginPath(); g.ellipse(cx, aroY, aroX, 34, 0, 0, Math.PI); g.closePath(); g.fill();
+      g.strokeStyle = '#ffe28a'; g.lineWidth = 4; g.beginPath(); g.ellipse(cx, aroY, aroX, 13, 0, 0, Math.PI); g.stroke();
+    }
     function desenhar() {
       g.clearRect(0, 0, W, H);
       const tx = (Math.random() - 0.5) * tremor, ty = (Math.random() - 0.5) * tremor;
@@ -251,17 +289,17 @@
       g.lineCap = 'round';
       g.strokeStyle = '#c99a3b'; g.lineWidth = W * 0.022;
       g.beginPath(); g.moveTo(cx - R * 0.5, cy + R * 0.8); g.lineTo(cx - R * 0.78, H * 0.93); g.moveTo(cx + R * 0.5, cy + R * 0.8); g.lineTo(cx + R * 0.78, H * 0.93); g.stroke();
-      const base = g.createLinearGradient(0, H * 0.9, 0, H);
+      const base = g.createLinearGradient(0, baseY, 0, H);
       base.addColorStop(0, '#9a4a1f'); base.addColorStop(1, '#5c2a10');
-      g.fillStyle = base; g.beginPath(); g.roundRect(cx - R * 1.05, H * 0.905, R * 2.1, H * 0.07, 14); g.fill();
+      g.fillStyle = base; g.beginPath(); g.roundRect(cx - R * 1.05, baseY, R * 2.1, H * 0.07, 14); g.fill();
       // A bica por onde a bola sai.
-      g.fillStyle = '#d9a640'; g.beginPath(); g.roundRect(cx - rb * 1.5, cy + R - 6, rb * 3, R * 0.26, 10); g.fill();
+      g.fillStyle = '#d9a640'; g.beginPath(); g.roundRect(cx - rb * 1.6, cy + R - 8, rb * 3.2, R * 0.2, 10); g.fill();
+      g.fillStyle = '#5c3510'; g.beginPath(); g.roundRect(cx - rb * 1.15, cy + R - 4, rb * 2.3, R * 0.16, 8); g.fill();
       // O fundo do tambor (vidro escuro).
       const fundo = g.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
       fundo.addColorStop(0, 'rgba(120,90,200,.35)'); fundo.addColorStop(1, 'rgba(20,10,50,.55)');
       g.fillStyle = fundo; g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.fill();
       for (const b of bolas) pintaBola(b.x, b.y, b.c);
-      if (saindo) pintaBola(saindo.x, saindo.y, saindo.c);
       // Os arames girando.
       g.strokeStyle = 'rgba(255, 214, 120, .55)'; g.lineWidth = 3;
       for (let k = 0; k < 12; k++) { const a = ang + (k * Math.PI) / 6; g.beginPath(); g.moveTo(cx + Math.cos(a) * R * 0.14, cy + Math.sin(a) * R * 0.14); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke(); }
@@ -279,6 +317,15 @@
       const px = hx + Math.cos(ma) * W * 0.06, py = hy + Math.sin(ma) * W * 0.06;
       g.beginPath(); g.moveTo(hx, hy); g.lineTo(px, py); g.stroke();
       g.fillStyle = '#e5484d'; g.beginPath(); g.arc(px, py, W * 0.02, 0, Math.PI * 2); g.fill();
+      // A bandeja, e a bola sorteada por cima de tudo (ela vem para a frente).
+      bandeja(false);
+      if (saindo) {
+        g.save();
+        if (saindo.fase === 'vai') { g.shadowColor = saindo.c; g.shadowBlur = 26; }
+        pintaBola(saindo.x, saindo.y, saindo.c, saindo.r, saindo.fase === 'vai' ? 0 : saindo.n);
+        g.restore();
+      }
+      bandeja(true);
       g.restore();
     }
     const quadro = agora => {
@@ -290,17 +337,32 @@
     requestAnimationFrame(quadro);
     return {
       encher,
-      girar() { alvo = 10; tremor = 6; setTimeout(() => { alvo = 0.6; }, 900); },
-      // Tira uma bola do tambor pela bica; devolve onde ela sai, em coordenadas da página.
-      tirar(n) {
-        const b = bolas.pop();
-        saindo = { x: cx, y: cy + R - rb, t: 0, c: Bingo.cor(n, M.modo) };
+      // A manivela dá o tranco, o tambor dispara e vai freando sozinho.
+      girar(ms) { alvo = 14; tremor = 7; setTimeout(() => { alvo = 0; }, Math.max(200, ms - 320)); },
+      // A bola mais perto da bica desce, cai na bandeja e quica. Resolve com onde ela parou (na página) e o tamanho dela.
+      soltar(n, aoBater) {
+        let k = -1, perto = Infinity;
+        bolas.forEach((b, i) => { const d = Math.hypot(b.x - cx, b.y - (cy + R)); if (d < perto) { perto = d; k = i; } });
+        const b = k >= 0 ? bolas.splice(k, 1)[0] : { x: cx, y: cy + R * 0.4, c: Bingo.cor(n, M.modo) };
         // Ficam no tambor até 30 bolas desenhadas; quando sobram menos que isso, ele vai esvaziando de verdade.
-        const resta = Bingo.MODOS[M.modo].bolas - (M.rodada?.bolas.length || 0);
-        if (b && bolas.length < Math.min(30, resta)) bolas.push({ ...b, x: cx, y: cy - R * 0.5, vx: 0, vy: 0 });
-        const r = cv.getBoundingClientRect();
-        return { x: r.left + (cx / W) * r.width, y: r.top + ((cy + R + R * 0.2) / H) * r.height };
+        const resta = Bingo.MODOS[M.modo].bolas - (M.rodada?.bolas.length || 0) - 1;
+        if (bolas.length < Math.min(30, resta)) bolas.push({ ...b, x: cx, y: cy - R * 0.5, vx: 0, vy: 0 });
+        return new Promise(pronto => {
+          const s = saindo = { n, c: Bingo.cor(n, M.modo), fase: 'vai', x: b.x, y: b.y, x0: b.x, y0: b.y, t: 0, vy: 0, r: rb, quiques: 0, aoBater };
+          const fim = () => {
+            if (s.feito) return;
+            s.feito = true; s.fase = 'pousou'; s.x = cx; s.y = pouso; s.r = rf;
+            const r = cv.getBoundingClientRect(), z = r.width / W;
+            pronto({ x: r.left + cx * z, y: r.top + pouso * z, d: rf * 2 * z });
+          };
+          s.fim = fim;
+          // Sem animação (ou com a aba escondida, quando o navegador para de desenhar), a bola já está na bandeja.
+          if (calmo.matches || document.hidden) fim();
+          else setTimeout(fim, 2200);
+        });
       },
+      // A bola sai da bandeja (vai para o placar).
+      levar() { saindo = null; },
     };
   })();
 
@@ -337,13 +399,15 @@
     const caixa = $('bola-vez');
     caixa.innerHTML = bolaHtml(n);
     if (!de || calmo.matches) return;
-    const r = caixa.getBoundingClientRect(), dx = de.x - (r.left + r.width / 2), dy = de.y - (r.top + r.height / 2);
-    caixa.firstElementChild.animate([
-      { translate: `${dx}px ${dy}px`, scale: 0.22, rotate: '-200deg' },
-      { translate: `${dx * 0.45}px ${dy * 0.45 - 60}px`, scale: 0.75, rotate: '-60deg', offset: 0.55 },
-      { translate: '0 0', scale: 1.08, rotate: '8deg', offset: 0.85 },
-      { translate: '0 0', scale: 1, rotate: '0deg' },
-    ], { duration: 720, easing: 'cubic-bezier(.3,.7,.3,1)' });
+    const el = caixa.firstElementChild, r = caixa.getBoundingClientRect(), dx = de.x - (r.left + r.width / 2), dy = de.y - (r.top + r.height / 2);
+    // Sai da bandeja do mesmo tamanho que estava lá, dá um pulo e cresce até o placar.
+    const s0 = de.d ? de.d / (el.offsetWidth || 142) : 0.22;
+    el.animate([
+      { translate: `${dx}px ${dy}px`, scale: s0, rotate: '0deg' },
+      { translate: `${dx * 0.5}px ${dy * 0.5 - 70}px`, scale: (s0 + 1) / 2, rotate: '-190deg', offset: 0.5 },
+      { translate: '0 0', scale: 1.08, rotate: '-354deg', offset: 0.85 },
+      { translate: '0 0', scale: 1, rotate: '-360deg' },
+    ], { duration: 760, easing: 'cubic-bezier(.3,.7,.3,1)' });
   }
 
   function linhaGente(j, naSala) {
@@ -361,19 +425,28 @@
     $('gente').innerHTML = lista().map(j => linhaGente(j, false)).join('');
   }
 
-  // As cartelas de quem joga neste PC.
+  // As cartelas de quem joga neste PC: desenhadas uma vez por rodada; depois só as marcas mudam (assim só o carimbo novo anima).
+  let minhasDe = '';
+  const marcasPC = (j, c, saiu) => new Set(M.pcAuto ? c.nums.filter(n => n && saiu.has(n)) : (j.marcas[c.id] || []).filter(n => saiu.has(n)));
   function renderMinhas() {
     const j = M.jogadores.pc, caixa = $('minhas');
     caixa.hidden = !j || M.fase === 'sala';
     if (caixa.hidden) return;
-    const saiu = new Set(M.rodada?.bolas || []), et = M.rodada?.etapa || 0;
-    $('pc-sozinho').checked = M.pcSozinho;
+    const r = M.rodada, saiu = new Set(r?.bolas || []), et = r ? (r.conf ? r.conf.etapa : r.etapa) : 0, ult = r?.bolas.at(-1), viva = M.fase === 'jogo';
+    $('pc-sozinho').checked = M.pcAuto;
+    const chave = j.cor + ':' + j.cartelas.map(c => c.id).join(',');
+    if (chave !== minhasDe) {
+      minhasDe = chave;
+      $('minhas-cartelas').innerHTML = j.cartelas.map(c => `<div class="uma" style="--cor-jogador:${j.cor}"><span class="falta" hidden></span>${Bingo.desenhar(c, { toca: true })}</div>`).join('');
+    }
     let pronto = false;
-    $('minhas-cartelas').innerHTML = j.cartelas.map(c => {
-      const marc = new Set(M.pcSozinho ? c.nums.filter(n => saiu.has(n)) : (j.marcas[c.id] || []));
+    for (const c of j.cartelas) {
+      const el = $('minhas-cartelas').querySelector(`.cartela[data-id="${c.id}"]`);
+      if (!el) continue;
+      const marc = marcasPC(j, c, saiu);
       if (Bingo.fechou(c, marc, et)) pronto = true;
-      return `<div style="--cor-jogador:${j.cor}">${Bingo.desenhar(c, { marc, toca: true })}</div>`;
-    }).join('');
+      Bingo.pintar(el, c, marc, { saiu, ult, viva, et });
+    }
     const aguarda = Math.max(0, (j.espera || 0) - (M.rodada?.bolas.length || 0));
     $('pc-gritar').disabled = M.fase !== 'jogo' || aguarda > 0;
     $('pc-gritar').title = aguarda ? `Espere mais ${e(aguarda, 'bola', 'bolas')}` : 'Enter';
@@ -381,26 +454,45 @@
   }
   $('minhas-cartelas').addEventListener('click', ev => {
     const b = ev.target.closest('button.n'), j = M.jogadores.pc;
-    if (!b || !j || M.fase !== 'jogo' || M.pcSozinho) return;
+    if (!b || !j || M.fase !== 'jogo') return;
+    if (M.pcAuto) { aviso('As marcas estão no automático. Desligue “Marcar sozinho” para marcar com o mouse.'); return; }
     const n = +b.dataset.n, id = b.closest('.cartela').dataset.id, ms = (j.marcas[id] ??= []);
     if (!M.rodada.bolas.includes(n)) { b.animate([{ translate: '0 0' }, { translate: '-5px 0' }, { translate: '5px 0' }, { translate: '0 0' }], { duration: 260 }); aviso(`O ${n} ainda não saiu.`, 'erro'); return; }
     const k = ms.indexOf(n);
     if (k >= 0) ms.splice(k, 1); else ms.push(n);
     salvar(); renderMinhas();
   });
-  $('pc-sozinho').addEventListener('change', ev => { M.pcSozinho = ev.target.checked; salvar(); renderMinhas(); });
-  $('pc-gritar').addEventListener('click', () => gritou('pc', null));
+  $('pc-sozinho').addEventListener('change', ev => {
+    M.pcAuto = ev.target.checked;
+    // Desligando, as marcas automáticas ficam como marcas do mouse: ninguém perde o que já tinha.
+    const j = M.jogadores.pc, saiu = new Set(M.rodada?.bolas || []);
+    if (!M.pcAuto && j) for (const c of j.cartelas) j.marcas[c.id] = c.nums.filter(n => n && saiu.has(n));
+    salvar(); renderMinhas();
+  });
+  // Gritar deste PC: se ainda não fechou, só avisa quanto falta (sem castigo); se fechou mas faltou marcar, marca e grita.
+  function gritarPC() {
+    const j = M.jogadores.pc, r = M.rodada;
+    if (!j || M.fase !== 'jogo' || !r) return;
+    const et = r.conf ? r.conf.etapa : r.etapa, saiu = new Set(r.bolas);
+    if ((j.espera || 0) <= r.bolas.length && !j.cartelas.some(c => Bingo.fechou(c, marcasPC(j, c, saiu), et))) {
+      const c = j.cartelas.find(x => Bingo.fechou(x, new Set(x.nums.filter(n => n && saiu.has(n))), et));
+      if (!c) { aviso(`Ainda não fechou: ${Bingo.faltaTexto(Math.min(...j.cartelas.map(x => Bingo.falta(x, saiu)[et ? 'cheia' : 'quina'])))} na melhor cartela.`); return; }
+      j.marcas[c.id] = c.nums.filter(n => n && saiu.has(n));
+    }
+    gritou('pc', null);
+  }
+  $('pc-gritar').addEventListener('click', gritarPC);
 
   // ---------- antes da rodada ----------
   function montarAjustes() {
     $('o-modo').innerHTML = [75, 90].map(m => `<label title="Cartela ${Bingo.MODOS[m].cartela}"><input type="radio" name="modo" value="${m}" ${M.modo === m ? 'checked' : ''}><span>${Bingo.MODOS[m].nome}</span></label>`).join('');
     $('o-ritmo').innerHTML = RITMOS.map(([v, t]) => `<label><input type="radio" name="ritmo" value="${v}" ${M.ritmo === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
     const passo = (id, valor, max) => { $(id).innerHTML = `<button data-d="-1" aria-label="Menos" ${valor <= 0 ? 'disabled' : ''}>−</button><output>${valor}</output><button data-d="1" aria-label="Mais" ${valor >= max ? 'disabled' : ''}>+</button>`; };
-    passo('o-bots', M.bots, ROBOS.length); passo('o-pc', M.noPC, 4);
+    passo('o-bots', M.bots, ROBOS.length); passo('o-pc', M.noPC, MAX_CARTELAS);
   }
   $('o-modo').addEventListener('change', ev => { M.modo = +ev.target.value; Object.values(M.jogadores).forEach(dar); salvar(); renderSala(); espalhar(); });
   $('o-ritmo').addEventListener('change', ev => { M.ritmo = +ev.target.value; salvar(); });
-  for (const [id, chave, max] of [['o-bots', 'bots', ROBOS.length], ['o-pc', 'noPC', 4]]) {
+  for (const [id, chave, max] of [['o-bots', 'bots', ROBOS.length], ['o-pc', 'noPC', MAX_CARTELAS]]) {
     $(id).addEventListener('click', ev => {
       const b = ev.target.closest('button');
       if (!b) return;
@@ -461,7 +553,8 @@
     const b = $('b-sortear');
     b.classList.remove('contando');
     if (M.fase !== 'jogo' || !M.ritmo || pausado || M.rodada?.conf) return;
-    const t = ms ?? M.ritmo * 1000;
+    // O ritmo conta de bola a bola: tira o tempo que o globo leva girando e soltando a bola.
+    const t = ms ?? Math.max(1200, M.ritmo * 1000 - 800);
     b.style.setProperty('--ritmo', t + 'ms');
     void b.offsetWidth;
     b.classList.add('contando');
@@ -475,31 +568,41 @@
     const resta = Bingo.faixa(1, M.modo).filter(n => !r.bolas.includes(n));
     if (!resta.length) { acabar(); return; }
     const n = resta[Bingo.sorte(resta.length)];
-    animando = true; $('b-sortear').disabled = true;
-    som('chocalho'); globo.girar();
-    await espera(calmo.matches ? 150 : 1100);
-    if (M.rodada !== r || M.fase !== 'jogo') { animando = false; return; }
+    animando = true; $('b-sortear').disabled = true; $('globo').parentElement.classList.add('girando');
+    const parar = () => { animando = false; $('b-sortear').disabled = M.fase !== 'jogo'; $('globo').parentElement.classList.remove('girando'); };
+    // Os celulares giram o globinho deles junto; a bola chega quando cair aqui.
+    conexao?.lote(celulares().filter(j => j.online).map(j => ({ para: j.id, msg: { t: 'girando' } })));
+    const giro = calmo.matches ? 150 : 1050;
+    som('chocalho', giro / 1000 + 0.25); globo.girar(giro);
+    await espera(giro);
+    // Alguém gritou enquanto o globo girava: a bola não sai, a conferência vem primeiro.
+    const segue = () => M.rodada === r && M.fase === 'jogo' && !r.conf;
+    if (!segue()) { parar(); return; }
+    const de = await globo.soltar(n, forca => som('quique', forca));
+    globo.levar();
+    if (!segue()) { parar(); return; }
     r.bolas.push(n);
-    const de = globo.tirar(n);
     som('bola');
     mostrarBola(n, de); marcarPainel(n); renderUltimas();
     cantar(falaDa(n));
     salvar(); espalhar(); renderGente(); renderMinhas();
-    animando = false; $('b-sortear').disabled = false;
+    parar();
     robos();
     agendar();
   }
 
   // ---------- os gritos ----------
-  function gritou(id, marcas) {
+  function gritou(id, marcas, quis = null) {
     const j = M.jogadores[id], r = M.rodada;
     if (!j || M.fase !== 'jogo' || !r) return;
     const etapa = r.conf ? r.conf.etapa : r.etapa;
     if (r.conf?.quem.some(q => q.id === id)) return;
+    // Gritou a quina quando ela já tinha fechado: o celular estava um passo atrás. Não é grito falso.
+    if (quis !== null && quis < etapa) { avisar(id, 'A quina já foi! Agora vale a cartela cheia.'); enviarPara(id); return; }
     if ((j.espera || 0) > r.bolas.length) { avisar(id, `Espere mais ${e(j.espera - r.bolas.length, 'bola', 'bolas')} para gritar de novo.`, 'erro'); return; }
     const saiu = new Set(r.bolas);
     for (const c of j.cartelas) {
-      const marcadas = j.tipo === 'cel' ? marcas?.[c.id] || [] : j.tipo === 'pc' && !M.pcSozinho ? j.marcas[c.id] || [] : c.nums;
+      const marcadas = j.tipo === 'cel' ? marcas?.[c.id] || [] : j.tipo === 'pc' && !M.pcAuto ? j.marcas[c.id] || [] : c.nums;
       const L = Bingo.fechou(c, new Set(marcadas.filter(n => saiu.has(n))), etapa);
       if (L) { ganhou(j, c, L, etapa); return; }
     }
@@ -646,6 +749,7 @@
   // ---------- botões e teclado ----------
   $('b-comecar').onclick = comecar;
   $('b-sortear').onclick = sortear;
+  $('globo').addEventListener('click', () => sortear());
   $('b-nova').onclick = novaRodada;
   $('b-pausa').onclick = () => { pausado = !pausado; $('b-pausa').textContent = pausado ? 'Continuar' : 'Pausar'; if (pausado) { clearTimeout(timer); $('b-sortear').classList.remove('contando'); } else agendar(1500); espalhar(); };
   let armado = 0;
@@ -677,7 +781,7 @@
     if (ev.key === ' ' && M.fase === 'jogo' && !ev.target.closest('button')) { ev.preventDefault(); sortear(); }
     else if (ev.key === 'Enter' && !ev.target.closest('button')) {
       if (M.fase === 'fim' && !$('anuncio').hidden) { ev.preventDefault(); novaRodada(); }
-      else if (M.fase === 'jogo' && M.jogadores.pc && !$('pc-gritar').disabled) { ev.preventDefault(); gritou('pc', null); }
+      else if (M.fase === 'jogo' && M.jogadores.pc && !$('pc-gritar').disabled) { ev.preventDefault(); gritarPC(); }
     }
   });
 

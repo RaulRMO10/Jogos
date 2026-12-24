@@ -112,8 +112,12 @@ legend { font-weight: 600; margin-bottom: 7px; padding: 0; color: var(--apagado)
 .premio { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 16px; background: rgb(255 255 255 / .08); font-size: 15px; color: var(--apagado); }
 .premio b { font-family: Fredoka, sans-serif; font-size: 22px; color: var(--ouro); }
 .premio.cheia b { color: #ff7ab8; }
-.globo-caixa { width: 100%; aspect-ratio: 6 / 5; position: relative; }
+.globo-caixa { width: 100%; aspect-ratio: 18 / 17; position: relative; cursor: pointer; }
 #globo { width: 100%; height: 100%; display: block; }
+/* Clicar no globo também sorteia: um aviso aparece por cima quando o mouse passa (e some enquanto ele gira). */
+.globo-caixa::after { content: "Clique para girar"; position: absolute; left: 50%; top: 37.5%; translate: -50% -50%; padding: 7px 14px; border-radius: 14px; background: rgb(20 10 50 / .78); color: #fff; font: 600 15px Fredoka, sans-serif; white-space: nowrap; opacity: 0; scale: .9; transition: opacity .2s, scale .2s var(--mola); pointer-events: none; }
+.globo-caixa:hover:not(.girando)::after { opacity: 1; scale: 1; }
+.globo-caixa.girando { cursor: progress; }
 .vez { height: 150px; display: grid; place-items: center; margin-top: -6px; }
 .bola-vez { --t: 142px; }
 .bola { --t: 44px; --c: #2d7be0; position: relative; width: var(--t); height: var(--t); border-radius: 50%; display: grid; place-items: center; flex: none;
@@ -168,7 +172,7 @@ legend { font-weight: 600; margin-bottom: 7px; padding: 0; color: var(--apagado)
 .gritar.pronto { animation: chamar .7s ease-in-out infinite alternate; }
 @keyframes chamar { to { box-shadow: 0 5px 0 #8f1d45, 0 0 0 6px rgb(255 93 143 / .3), 0 0 26px rgb(255 93 143 / .7); scale: 1.04; } }
 .minhas-cartelas { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
-.minhas-cartelas .c90 { grid-column: span 2; }
+.minhas-cartelas .uma:has(.c90) { grid-column: span 2; }
 
 .lado-gente { display: grid; gap: 4px; background: rgb(255 255 255 / .05); border: 1px solid rgb(255 255 255 / .08); border-radius: 24px; padding: 16px; }
 .lado-gente .gente li { grid-template-columns: 40px minmax(0, 1fr) auto; }

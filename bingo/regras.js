@@ -66,6 +66,32 @@ const Bingo = (() => {
     const todas = c.nums.map((n, i) => i).filter(i => c.nums[i] !== null);
     return todas.every(i => marcada(c, i, marc)) ? todas : null;
   }
+  // Quanto falta, dito para gente.
+  const faltaTexto = f => (f === 1 ? 'falta 1 número' : `faltam ${f} números`);
+  // Atualiza uma cartela já desenhada, sem redesenhar (assim só o carimbo novo anima): as marcas, os números que já saíram
+  // e ainda não foram marcados, a bola da vez piscando, a linha acesa e o selo de quanto falta (no .uma em volta, se houver).
+  function pintar(el, c, marc, { saiu = new Set(), ult = 0, viva = true, et = 0, acesas = [] } = {}) {
+    const acende = new Set(acesas);
+    el.querySelectorAll('.n').forEach((b, i) => {
+      const n = c.nums[i];
+      if (n) {
+        const m = marc.has(n);
+        b.classList.toggle('marcada', m);
+        if (b.tagName === 'BUTTON') b.setAttribute('aria-pressed', m);
+        b.classList.toggle('saiu', viva && !m && saiu.has(n));
+        b.classList.toggle('agora', viva && !m && n === ult);
+      }
+      b.classList.toggle('linha', acende.has(i));
+    });
+    const f = falta(c, marc)[et ? 'cheia' : 'quina'];
+    el.classList.toggle('fechada', viva && f === 0);
+    const selo = el.parentElement?.querySelector(':scope > .falta');
+    if (selo) {
+      selo.hidden = !viva;
+      selo.textContent = f === 0 ? 'Fechou!' : f === 1 ? 'Falta 1!' : `Faltam ${f}`;
+      selo.className = 'falta' + (f === 0 ? ' fechou' : f === 1 ? ' quente' : '');
+    }
+  }
   const PREMIOS = [{ nome: 'Quina', grito: 'Quina!', explica: 'uma linha inteira' }, { nome: 'Cartela cheia', grito: 'Bingo!', explica: 'todos os números da cartela' }];
 
   // A cartela desenhada (no PC e no celular). marc: números marcados; acesas: casas para acender (a linha que fechou).
@@ -81,5 +107,5 @@ const Bingo = (() => {
     return `<div class="cartela c${c.modo}" data-id="${c.id}">${cab}<div class="numeros">${c.nums.map(casa).join('')}</div></div>`;
   }
 
-  return { MODOS, PREMIOS, cartela, linhas, falta, fechou, desenhar, cor, letra, coluna, sorte, embaralhar, faixa, novoId };
+  return { MODOS, PREMIOS, cartela, linhas, falta, faltaTexto, fechou, desenhar, pintar, cor, letra, coluna, sorte, embaralhar, faixa, novoId };
 })();
