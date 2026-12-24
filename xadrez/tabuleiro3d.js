@@ -219,51 +219,59 @@ const Tabuleiro3D = (() => {
   const FRAG_PECA = {
     funcoes: '',
     cor: `vec3 pM = vPosO + uSemente;
-      vec3 corM = uMarmore > .5 ? marmore(pM * 1.5, uClaro, uEscuro, rugM) : madeira(pM, uClaro, uEscuro, uAneis, uFibra, uMancha, rugM);
+      #ifdef MARMORE
+      vec3 corM = marmore(pM * 1.5, uClaro, uEscuro, rugM);
+      #else
+      vec3 corM = madeira(pM, uClaro, uEscuro, uAneis, uFibra, uMancha, rugM);
+      #endif
       if (uFenda > .5) { float f = (1. - smoothstep(.0045, .012, abs(dot(vPosO, normalize(vec3(.78, .63, 0.))) - .55))) * step(.02, vPosO.x) * step(.66, vPosO.y); corM *= 1. - .85 * f; rugM += f; }
       diffuseColor.rgb *= corM;`,
   };
   function materialPeca(tema, cor, t) {
     const a = tema[cor], u = {
       uClaro: un('vec3', new T.Color(a.cor[0])), uEscuro: un('vec3', new T.Color(a.cor[1])), uAneis: un('float', a.cor[2] || 6), uFibra: un('float', a.cor[3] ?? 1), uMancha: un('float', a.mancha ?? 0.12),
-      uSemente: un('vec3', new T.Vector3(2.4 + Math.random() * 2.2, Math.random() * 50, 2.4 + Math.random() * 2.2)), uMarmore: un('float', tema.marmore ? 1 : 0), uFenda: un('float', t === 'b' ? 1 : 0),
+      uSemente: un('vec3', new T.Vector3(2.4 + Math.random() * 2.2, Math.random() * 50, 2.4 + Math.random() * 2.2)), uFenda: un('float', t === 'b' ? 1 : 0),
     };
     const m = comShader(new T.MeshPhysicalMaterial({ roughness: a.rug, metalness: 0, clearcoat: a.verniz, clearcoatRoughness: 0.24 }), u, FRAG_PECA, 'peca3d');
-    m.userData.u = u;
+    m.userData.u = u; marmoreia(m, tema);
     return m;
   }
   function vestePeca(m, tema, cor, t) {
     const a = tema[cor], u = m.userData.u;
-    u.uClaro.value.set(a.cor[0]); u.uEscuro.value.set(a.cor[1]); u.uAneis.value = a.cor[2] || 6; u.uFibra.value = a.cor[3] ?? 1; u.uMancha.value = a.mancha ?? 0.12; u.uMarmore.value = tema.marmore ? 1 : 0; u.uFenda.value = t === 'b' ? 1 : 0;
+    u.uClaro.value.set(a.cor[0]); u.uEscuro.value.set(a.cor[1]); u.uAneis.value = a.cor[2] || 6; u.uFibra.value = a.cor[3] ?? 1; u.uMancha.value = a.mancha ?? 0.12; u.uFenda.value = t === 'b' ? 1 : 0;
     m.roughness = a.rug; m.clearcoat = a.verniz;
   }
+  // Mármore ou madeira é um #define (MARMORE), não um uniform: cada programa leva só um dos dois desenhos,
+  // e casas e moldura dividem a mesma chamada de madeira. Assim o sombreador compila bem mais rápido.
+  function marmoreia(m, tema) { if (tema.marmore) m.defines.MARMORE = ''; else delete m.defines.MARMORE; }
   const FRAG_TAB = {
     funcoes: `
-      vec3 moldura(vec3 p, vec3 n, out float rug) {
-        vec2 q = p.xz; vec3 pt;
-        if (n.y > .5) pt = abs(q.x) > abs(q.y) ? vec3(abs(q.x) - 4.3, q.y + 31., 2.9) : vec3(abs(q.y) - 4.3, q.x + 57., 2.9);
-        else pt = vec3(p.y * 1.4 + .2, (abs(n.x) > .5 ? q.y : q.x) + 83., 3.1);
-        return madeira(pt, uM1, uM2, uAM, 1., .42, rug);
+      vec3 ptMoldura(vec3 p, vec3 n) {
+        vec2 q = p.xz;
+        if (n.y > .5) return abs(q.x) > abs(q.y) ? vec3(abs(q.x) - 4.3, q.y + 31., 2.9) : vec3(abs(q.y) - 4.3, q.x + 57., 2.9);
+        return vec3(p.y * 1.4 + .2, (abs(n.x) > .5 ? q.y : q.x) + 83., 3.1);
       }`,
     cor: `vec3 corM; vec2 q = vPosO.xz; float mq = max(abs(q.x), abs(q.y));
-      if (vNrmO.y > .5 && mq < 4.) {
-        vec2 c = floor(q + 4.), l = fract(q + 4.);
-        float s = h3(vec3(c * 1.37, 5.1)), sv = h3(vec3(c * 2.11, 9.7));
-        bool escura = mod(c.x + c.y, 2.) > .5;
-        vec3 pt = vec3(l.x - .5 + (s - .5) * 2.4, l.y * .9 + sv * 40., 2.4 + s * 2.6);
-        if (uMarm > .5) corM = escura ? marmore(vec3(q.x, s * 3., q.y) * .8 + 13., uE1, uE2, rugM) : marmore(vec3(q.x, sv * 3., q.y) * .8 + 41., uC1, uC2, rugM);
-        else corM = escura ? madeira(pt, uE1, uE2, uAE, uFE, .42, rugM) : madeira(pt, uC1, uC2, uAC, uFC, .36, rugM);
+      bool casa = vNrmO.y > .5 && mq < 4.;
+      vec2 c = floor(q + 4.), l = fract(q + 4.);
+      float s = h3(vec3(c * 1.37, 5.1)), sv = h3(vec3(c * 2.11, 9.7));
+      bool escura = mod(c.x + c.y, 2.) > .5;
+      vec3 pt = casa ? vec3(l.x - .5 + (s - .5) * 2.4, l.y * .9 + sv * 40., 2.4 + s * 2.6) : ptMoldura(vPosO, vNrmO);
+      vec3 c1 = casa ? (escura ? uE1 : uC1) : uM1, c2 = casa ? (escura ? uE2 : uC2) : uM2;
+      float an = casa ? (escura ? uAE : uAC) : uAM, fi = casa ? (escura ? uFE : uFC) : 1., ma = casa && !escura ? .36 : .42;
+      #ifdef MARMORE
+      if (casa) corM = marmore(vec3(q.x, (escura ? s : sv) * 3., q.y) * .8 + (escura ? 13. : 41.), c1, c2, rugM); else
+      #endif
+      corM = madeira(pt, c1, c2, an, fi, ma, rugM);
+      if (casa) {
         vec2 d = min(l, 1. - l); float j = min(d.x, d.y);
         corM *= mix(.74, 1., smoothstep(.0, .01, j));
-      } else {
-        corM = moldura(vPosO, vNrmO, rugM);
-        if (vNrmO.y > .5) {
-          float f = smoothstep(4.04, 4.05, mq) * (1. - smoothstep(4.08, 4.09, mq));
-          float g = 1. - smoothstep(4., 4.016, mq);
-          corM = mix(corM, uFilete, f); corM *= 1. - .55 * g;
-          float a = texture2D(uRot, q / ${(LADO * 2).toFixed(1)} + .5).a;
-          corM = mix(corM, uFilete, a * .94); rugM = mix(rugM, 1.3, a);
-        }
+      } else if (vNrmO.y > .5) {
+        float f = smoothstep(4.04, 4.05, mq) * (1. - smoothstep(4.08, 4.09, mq));
+        float g = 1. - smoothstep(4., 4.016, mq);
+        corM = mix(corM, uFilete, f); corM *= 1. - .55 * g;
+        float a = texture2D(uRot, q / ${(LADO * 2).toFixed(1)} + .5).a;
+        corM = mix(corM, uFilete, a * .94); rugM = mix(rugM, 1.3, a);
       }
       diffuseColor.rgb *= corM;`,
   };
@@ -272,17 +280,17 @@ const Tabuleiro3D = (() => {
       uC1: un('vec3', c(tema.casaC[0])), uC2: un('vec3', c(tema.casaC[1])), uE1: un('vec3', c(tema.casaE[0])), uE2: un('vec3', c(tema.casaE[1])),
       uM1: un('vec3', c(tema.moldura[0])), uM2: un('vec3', c(tema.moldura[1])), uFilete: un('vec3', c(tema.filete)),
       uAC: un('float', tema.casaC[2] || 6), uAE: un('float', tema.casaE[2] || 8), uFC: un('float', tema.casaC[3] ?? 0.7), uFE: un('float', tema.casaE[3] ?? 1), uAM: un('float', tema.moldura[2] || 7),
-      uMarm: un('float', tema.marmore ? 1 : 0), uRot: un('sampler2D', rotulos),
+      uRot: un('sampler2D', rotulos),
     };
     const m = comShader(new T.MeshPhysicalMaterial({ roughness: 0.42, metalness: 0, clearcoat: 0.55, clearcoatRoughness: 0.2 }), u, FRAG_TAB, 'tab3d');
-    m.userData.u = u;
+    m.userData.u = u; marmoreia(m, tema);
     return m;
   }
   function vesteTabuleiro(m, tema) {
     const u = m.userData.u;
     u.uC1.value.set(tema.casaC[0]); u.uC2.value.set(tema.casaC[1]); u.uE1.value.set(tema.casaE[0]); u.uE2.value.set(tema.casaE[1]);
     u.uM1.value.set(tema.moldura[0]); u.uM2.value.set(tema.moldura[1]); u.uFilete.value.set(tema.filete);
-    u.uAC.value = tema.casaC[2] || 6; u.uAE.value = tema.casaE[2] || 8; u.uFC.value = tema.casaC[3] ?? 0.7; u.uFE.value = tema.casaE[3] ?? 1; u.uAM.value = tema.moldura[2] || 7; u.uMarm.value = tema.marmore ? 1 : 0;
+    u.uAC.value = tema.casaC[2] || 6; u.uAE.value = tema.casaE[2] || 8; u.uFC.value = tema.casaC[3] ?? 0.7; u.uFE.value = tema.casaE[3] ?? 1; u.uAM.value = tema.moldura[2] || 7;
     m.clearcoat = tema.marmore ? 0.8 : 0.55; m.roughness = tema.marmore ? 0.25 : 0.42;
   }
   // Letras e números gravados na moldura, nos quatro lados: cada jogador lê os do seu lado.
@@ -341,7 +349,8 @@ const Tabuleiro3D = (() => {
   const VISTAS = { inclinada: 0.68, cima: 0.2, baixa: 0.98 };
 
   class Tabuleiro3D {
-    static suportado() { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } }
+    // Sem criar um contexto só para testar (custava um quarto de segundo na abertura): se a placa recusar, o App cai no plano.
+    static suportado() { return !!window.WebGL2RenderingContext && !Tabuleiro3D.falhou; }
     constructor(raiz, aoJogar, { tema = 'nogueira', vista = 'inclinada', dicas = true } = {}) {
       this.aoJogar = aoJogar; this.raiz = raiz; this.tres = true;
       this.cor = 'w'; this.quem = null; this.fen = ''; this.sel = null; this.pecas = new Map(); this.marcas = {}; this.setasV = []; this.legais = [];
@@ -369,6 +378,20 @@ const Tabuleiro3D = (() => {
       ouve(this.tela, 'webglcontextlost', e => e.preventDefault());
       this.ro = new ResizeObserver(() => this.mede()); this.ro.observe(raiz);
       this.mede();
+      // Os sombreadores compilam em segundo plano (na primeira vez levam segundos e travavam a página inteira).
+      // Até lá a tela não desenha; depois o tabuleiro entra suave.
+      // O reflexo do ambiente também espera a página aparecer.
+      const pronto = () => { if (!this.morto) { this.vivo = true; this.pede(); } };
+      requestAnimationFrame(() => setTimeout(() => {
+        if (this.morto) return;
+        this.ambienta();
+        if (this.r.compileAsync) this.r.compileAsync(this.cena, this.cam).then(pronto, pronto); else pronto();
+      }, 0));
+    }
+    ambienta() {
+      const pm = new T.PMREMGenerator(this.r);
+      this.ambiente = pm.fromScene(new T.RoomEnvironment(), 0.04).texture; pm.dispose();
+      this.cena.environment = this.ambiente;
     }
 
     // ---------- cena ----------
@@ -378,9 +401,7 @@ const Tabuleiro3D = (() => {
       r.toneMapping = T.NeutralToneMapping; r.toneMappingExposure = 1.05;
       r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap;
       const cena = (this.cena = new T.Scene());
-      const pm = new T.PMREMGenerator(r);
-      this.ambiente = pm.fromScene(new T.RoomEnvironment(), 0.04).texture; pm.dispose();
-      cena.environment = this.ambiente; cena.environmentIntensity = 0.5;
+      cena.environmentIntensity = 0.5; // o reflexo do ambiente (pesado) vem depois da primeira pintura, em ambienta()
       this.cam = new T.PerspectiveCamera(30, 1, 0.5, 80);
       const sol = (this.sol = new T.DirectionalLight('#fff1dc', 2.3));
       sol.position.set(-5.5, 12, 6.5); sol.castShadow = true;
@@ -410,6 +431,11 @@ const Tabuleiro3D = (() => {
       this.ray = new T.Raycaster(); this.ndc = new T.Vector2(); this.chao = new T.Plane(new T.Vector3(0, 1, 0), 0); this.v = new T.Vector3();
       geometrias();
       this.tema(this.nomeTema);
+      // Moldes escondidos, um de cada material que entra depois (peça, sombra de contato, seta): compilam junto com o resto.
+      const moldes = [new T.Mesh(GEO.p, [materialPeca(TEMAS_3D[this.nomeTema], 'w', 'p'), this.feltro]), new T.Mesh(this.manchaGeo, new T.MeshBasicMaterial({ map: this.manchaTex, color: '#000', transparent: true, depthWrite: false, toneMapped: false, opacity: 0.5 })),
+        new T.Mesh(this.manchaGeo, new T.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.8, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 }))];
+      moldes[0].castShadow = moldes[0].receiveShadow = true;
+      for (const m of moldes) { m.visible = false; cena.add(m); }
     }
     mede() {
       const w = this.raiz.clientWidth, h = this.raiz.clientHeight;
@@ -445,7 +471,7 @@ const Tabuleiro3D = (() => {
       }
       for (const o of this.pecas.values()) this.assombra(o);
       for (const o of this.saindo || []) this.assombra(o);
-      this.r.render(this.cena, this.cam);
+      if (this.vivo) { this.r.render(this.cena, this.cam); if (!this.visto) { this.visto = true; this.tela.classList.add('pronto'); } }
       if (this.anims.size) this.pede();
     }
     assombra(o) {
@@ -474,6 +500,12 @@ const Tabuleiro3D = (() => {
       this.nomeTema = TEMAS_3D[nome] ? nome : 'nogueira';
       vesteTabuleiro(this.tab.material, t);
       for (const o of this.pecas.values()) vestePeca(o.m.material[0], t, o.p[0], o.p[1]);
+      // Madeira <-> mármore troca o programa: compila em segundo plano e, enquanto isso, a tela fica no último quadro.
+      if (this.marm !== undefined && this.marm !== !!t.marmore) {
+        this.cena.traverse(o => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.userData.u) { marmoreia(m, t); m.needsUpdate = true; } });
+        if (this.vivo) { this.vivo = false; const ok = () => { if (!this.morto) { this.vivo = true; this.pede(); } }; this.r.compileAsync(this.cena, this.cam).then(ok, ok); }
+      }
+      this.marm = !!t.marmore;
       this.raiz.style.setProperty('--fundo3d-a', t.fundo[0]); this.raiz.style.setProperty('--fundo3d-b', t.fundo[1]);
       this.destaques.material.uniforms.uAlvo.value.set(...(t.marmore ? [0.06, 0.09, 0.08, 0.45] : [0.08, 0.05, 0.03, 0.42]));
       this.pede();
@@ -818,7 +850,7 @@ const Tabuleiro3D = (() => {
       this.morto = true; cancelAnimationFrame(this.raf); this.ro.disconnect(); this.fechaPromo();
       for (const [a, ev, f, op] of this.ouvintes) a.removeEventListener(ev, f, op);
       this.cena.traverse(o => { if (o.isMesh) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m !== this.feltro && m.dispose()); if (o.geometry && o.geometry !== this.manchaGeo && !Object.values(GEO).includes(o.geometry)) o.geometry.dispose(); } });
-      this.feltro.dispose(); this.manchaTex.dispose(); this.rot.dispose(); this.est.dispose(); this.ambiente.dispose(); this.manchaGeo.dispose(); this.r.dispose();
+      this.feltro.dispose(); this.manchaTex.dispose(); this.rot.dispose(); this.est.dispose(); this.ambiente?.dispose(); this.manchaGeo.dispose(); this.r.dispose();
       this.raiz.classList.remove('t3d'); this.raiz.removeAttribute('role'); this.raiz.removeAttribute('tabindex'); this.raiz.removeAttribute('aria-label'); this.raiz.style.cssText = '';
       this.raiz.replaceChildren();
     }

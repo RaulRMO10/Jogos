@@ -79,6 +79,7 @@
     esconder($('rodape'), qual !== 'mesa' || S?.fase !== 'jogo');
     esconder($('b-eu'), qual !== 'mesa');
     esconder($('chip-sala'), !codigo || qual === 'entrar');
+    esconder($('chip-gente'), qual !== 'mesa' || !S?.gente?.length);
     if ($('sala-cod').textContent !== codigo) $('sala-cod').textContent = codigo;
   }
 
@@ -178,6 +179,7 @@
     // A cor do jogador vale para a página inteira: só troca se mudou (trocar à toa faz o navegador recalcular tudo).
     if (antes?.eu.cor !== S.eu.cor) { document.documentElement.style.setProperty('--cor-jogador', S.eu.cor); $('eu-cor').style.background = S.eu.cor; }
     trocar($('eu-nome'), esc(S.eu.nome));
+    pintarGente();
     if (S.eu.nome !== EU.nome) { EU.nome = S.eu.nome; salvarEu(); }
     tela('mesa');
 
@@ -215,7 +217,8 @@
     $('placa').hidden = true; $('espera').hidden = false;
     $('espera-texto').textContent = texto;
     $('espera-regras').textContent = S?.regras ? Bingo.regrasTexto(S.regras) : '';
-    $('na-mesa').innerHTML = (S?.gente || []).map(g => `<li class="${g.online ? '' : 'fora'}" style="--c:${g.cor}"><i></i>${esc(g.nome)}${g.tipo === 'robo' ? ' <small>computador</small>' : g.tipo === 'pc' ? ' <small>no PC</small>' : ''}</li>`).join('');
+    $('na-mesa').innerHTML = (S?.gente || []).map(g => `<li class="${g.online ? '' : 'fora'}" style="--c:${g.cor}"><i></i>${esc(g.nome)} <small>${g.tipo === 'robo' ? 'computador · ' : g.tipo === 'pc' && g.nome !== 'PC da mesa' ? 'no PC · ' : ''}${e(g.n, 'cartela', 'cartelas')}</small></li>`).join('');
+    $('resumo-mesa').textContent = S?.gente?.length ? resumoMesa(S.gente) : '';
     $('rodape').hidden = true;
   }
 
@@ -278,18 +281,19 @@
 
   let mostradas = 0, giro = 0, giroMesa = false;
   function girarGlobinho(ms, daMesa) {
+    let dur = ms;
     clearTimeout(giro);
     giroMesa = daMesa;
     const v = $('bola-vez');
     if (tela3) {
       if (tela3.parentNode !== v) v.replaceChildren(tela3);
       v.dataset.n = 'g';
-      g3.girar(ms);
+      dur = Math.min(ms, g3.girar() || ms);
     } else {
       if (!v.querySelector('.globinho')) { v.innerHTML = GLOBINHO; v.dataset.n = 'g'; }
       v.firstElementChild.classList.add('girando');
     }
-    som('chocalho', Math.min(1.4, ms / 1000));
+    som('chocalho', Math.min(tela3 ? 2.6 : 1.4, dur / 1000));
     // Vindo da mesa, a bola chega quando cair lá; se não vier (alguém gritou), o globinho para sozinho.
     giro = setTimeout(soltar, ms);
   }
@@ -531,6 +535,24 @@
     // Voltando de outro app, a ligação pode ter caído sem aviso: a mesa manda o estado de novo quando dizemos oi.
     if (ligado) dizerOi();
   });
+
+  // ---------- quem está na mesa ----------
+  // Só nomes e quantas cartelas cada um tem: a cartela de cada um fica com ele.
+  function resumoMesa(gente) {
+    const pessoas = gente.filter(g => g.tipo !== 'robo').length, robos = gente.length - pessoas, cartelas = gente.reduce((s, g) => s + (g.n || 0), 0);
+    return `${e(pessoas, 'pessoa', 'pessoas')}${robos ? ` e ${robos} do computador` : ''} · ${e(cartelas, 'cartela', 'cartelas')}`;
+  }
+  function pintarGente() {
+    const gente = S?.gente || [];
+    trocar($('chip-n'), String(gente.length));
+    if (!$('d-gente').open) return;
+    $('gente-resumo').textContent = gente.length ? resumoMesa(gente) : 'Ninguém na mesa ainda.';
+    const onde = g => (g.tipo === 'robo' ? 'computador' : g.tipo === 'pc' ? 'joga na tela do globo' : g.online ? 'no celular' : 'saiu do ar');
+    trocar($('gente-lista'), gente.map(g => `<li class="${g.eu ? 'sou-eu' : ''}${g.online ? '' : ' fora'}" style="--c:${g.cor}"><i></i><b>${esc(g.nome)}${g.eu ? ' <em>(você)</em>' : ''}</b><small>${onde(g)}</small><span class="qtd">${e(g.n, 'cartela', 'cartelas')}</span></li>`).join(''));
+    $('gente-nota').textContent = `Quem comanda a mesa é a tela do globo, que abriu a sala ${codigo}: ela sorteia, canta e confere.`;
+  }
+  $('chip-sala').onclick = () => { if (!S?.gente) return; $('d-gente').showModal(); pintarGente(); };
+  $('d-gente').addEventListener('click', ev => { if (ev.target === $('d-gente')) $('d-gente').close(); });
 
   // ---------- eu na mesa ----------
   $('b-eu').onclick = () => {

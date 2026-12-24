@@ -184,11 +184,15 @@ const App = {
     let a = d.aparencia;
     const tres = APARENCIAS[a].tres && Tabuleiro3D.suportado();
     if (APARENCIAS[a].tres && !tres) a = 'madeira';
-    b.dataset.tabuleiro = a === 'azulejo' ? 'azulejo' : 'madeira';
-    b.dataset.visual = a === 'azulejo' ? 'azulejo' : 'clube';
-    b.dataset.tema = a;
     const fundo = TEMAS_3D[a]?.fundo || ['#3b2b1f', '#120c08'];
-    b.style.setProperty('--fundo3d-a', fundo[0]); b.style.setProperty('--fundo3d-b', fundo[1]);
+    // No <html> também: o <head> já pôs lá o tema salvo, para a página nascer com a cor certa.
+    for (const el of [b, document.documentElement]) {
+      el.dataset.tabuleiro = a === 'azulejo' ? 'azulejo' : 'madeira';
+      el.dataset.visual = a === 'azulejo' ? 'azulejo' : 'clube';
+      el.style.setProperty('--fundo3d-a', fundo[0]); el.style.setProperty('--fundo3d-b', fundo[1]);
+    }
+    b.dataset.tema = a;
+    document.documentElement.toggleAttribute('data-tres', tres);
     const selos = CORES_SELO[b.dataset.visual === 'clube' ? 'escuro' : 'claro'];
     Object.entries(Analise.CLASSES).forEach(([k, c]) => (c.cor = selos[k] || c.cor));
     if (!this.tab || !!this.tab.tres !== tres) this.criaTab(tres);
@@ -196,9 +200,15 @@ const App = {
     $('#troca-tab').title = `Aparência: ${APARENCIAS[a].nome}`;
   },
   criaTab(tres) {
-    const raiz = $('#tab'), velho = this.tab, s = velho?.estado(), aoJogar = uci => this.atual?.aoJogar?.(uci), d = Dados.d;
-    velho?.destruir();
-    this.tab = tres ? new Tabuleiro3D(raiz, aoJogar, { tema: d.aparencia, vista: d.vista, dicas: d.dicas }) : new Tabuleiro(raiz, aoJogar);
+    const raiz = $('#tab'), velho = this.tab, s = this.guardado || velho?.estado(), aoJogar = uci => this.atual?.aoJogar?.(uci), d = Dados.d;
+    velho?.destruir(); this.tab = this.guardado = null;
+    try { this.tab = tres ? new Tabuleiro3D(raiz, aoJogar, { tema: d.aparencia, vista: d.vista, dicas: d.dicas }) : new Tabuleiro(raiz, aoJogar); }
+    catch (e) {
+      if (!tres) throw e;
+      // A placa recusou o WebGL 2: fica o tabuleiro plano de madeira, na mesma posição.
+      Tabuleiro3D.falhou = true; raiz.className = ''; ['role', 'tabindex', 'aria-label'].forEach(x => raiz.removeAttribute(x)); raiz.replaceChildren();
+      this.guardado = s; return this.aparencia();
+    }
     this.tab.mostraDicas = d.dicas;
     this.tab.aoTombar = () => Som.tombo();
     if (s?.fen) this.tab.restaura(s); else this.tab.mostrar(new Chess().fen(), { quem: null });

@@ -199,7 +199,7 @@
     const gi = Math.max(2, Math.round(g * 0.4));
     G = {
       W, H, mini, pad, cw, ch, g, gi, x0, larg, yTopo, barraH,
-      yCol: yTopo + ch + Math.max(mini ? 12 : 24, Math.round(cw * 0.3)),
+      yCol: yTopo + ch + Math.max(mini ? 10 : 18, Math.round(cw * 0.24)),
       yFim: H - barraH - pad,
       colX: k => x0 + k * (cw + g),
       celX: k => x0 + k * (cw + gi),
@@ -251,7 +251,7 @@
   function montarVagas() {
     const box = $('#vagas');
     if (box.childElementCount) return;
-    box.append(criarEl('div', 'grupo grupo-celulas', '<span>Células livres</span>'), criarEl('div', 'grupo grupo-bases', '<span>Bases · do Ás ao Rei</span>'));
+    box.append(criarEl('div', 'grupo grupo-celulas'), criarEl('div', 'grupo grupo-bases'));
     for (let x = 0; x < 4; x++) { const v = criarEl('div', 'vaga vaga-celula'); v.dataset.p = 'l' + x; box.append(v); }
     for (let b = 0; b < 4; b++) { const v = criarEl('div', 'vaga vaga-base', 'A'); v.dataset.p = 'b' + b; box.append(v); }
     for (let c = 0; c < 8; c++) { const v = criarEl('div', 'vaga vaga-coluna'); v.dataset.p = 'c' + c; box.append(v); }

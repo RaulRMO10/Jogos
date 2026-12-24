@@ -9,7 +9,8 @@ window.Globo3D = (() => {
   const T = window.THREE;
   if (!T) return { criar: () => null };
 
-  const R = 1, RI = 0.962, RB = 0.105, GRAV = 30, SUB = 4;
+  // Medidas de um globo de verdade: raio 1 = uns 25 cm, então a gravidade vale 9,8 / 0,25 ≈ 39.
+  const R = 1, RI = 0.962, RB = 0.105, GRAV = 39, SUB = 4;
   const BASE_Y = -1.56;
   const PORTA = new T.Vector3(0, -RI + RB, 0);
   const BANDEJA = new T.Vector3(0, BASE_Y + 0.016 + RB, 0.98);
@@ -32,6 +33,10 @@ window.Globo3D = (() => {
     mapa = { ang, tx, ty };
   }
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  // Embaralhar de verdade (Fisher-Yates com o sorteio do navegador): ordenar com um sinal aleatório deixa
+  // os números vizinhos perto uns dos outros, e as bolas da mesma cor entravam juntas no globo.
+  const sorte = n => { const u = new Uint32Array(1); crypto.getRandomValues(u); return u[0] % n; };
+  const embaralhar = a => { for (let i = a.length - 1; i > 0; i--) { const j = sorte(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const passa = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   // O desenho plano do número: um só, lido direto da memória (willReadFrequently), que ler da placa de vídeo é lento.
   const S = 112;
@@ -246,23 +251,31 @@ window.Globo3D = (() => {
       for (let x = -lim; x <= lim; x += passo) for (let y = -lim; y <= lim; y += passo) for (let z = -lim; z <= lim; z += passo) {
         const p = new T.Vector3(x + (Math.random() - 0.5) * 0.02, y, z + (Math.random() - 0.5) * 0.02);
         if (p.length() > lim || bolas.some(b => b.p.distanceTo(p) < RB * 2.1)) continue;
-        livres.push([y + Math.random() * 0.35, p]);
+        livres.push([y, p]);
       }
-      return livres.sort((a, b) => b[0] - a[0]).slice(0, q).map(([, p]) => p);
+      // Os lugares de cima, em ordem embaralhada: cada bola nova cai de um ponto qualquer do alto.
+      return embaralhar(livres.sort((a, b) => b[0] - a[0]).slice(0, Math.max(q, Math.min(livres.length, q * 2))).map(([, p]) => p)).slice(0, q);
     }
 
     // ---------- a física ----------
-    let ang = 0, vel = 0, modo = 'parado', freiaEm = 0, desacel = 0, maxV = 0;
+    let ang = 0, vel = 0, modo = 'parado', alvo = 0, desacel = 0, maxV = 0;
     const aoParar = [];
-    const VMAX = 5.3;
+    // O giro: a manivela dá o tranco, o tambor roda e freia, parando depois de duas voltas inteiras.
+    // Na velocidade de cima as bolas chegam quase ao alto do globo e despencam (mais rápido, grudariam na parede).
+    const VMAX = 6.8, ACEL = 13, FREIO = 10, VOLTAS = 2;
+    function duracao(v0 = 0) {
+      const th = VOLTAS * Math.PI * 2, aa = (VMAX * VMAX - v0 * v0) / (2 * ACEL), af = (VMAX * VMAX) / (2 * FREIO);
+      return ((VMAX - v0) / ACEL + VMAX / FREIO + Math.max(0, th - aa - af) / VMAX) * 1000;
+    }
     const tmp = new T.Vector3(), nrm = new T.Vector3(), vp = new T.Vector3(), u = new T.Vector3(), alvoW = new T.Vector3(), qd = new T.Quaternion();
     function tamborPasso(dt, agora) {
       if (modo === 'gira') {
-        vel += (VMAX - vel) * Math.min(1, dt * 4.5);
-        if (agora >= freiaEm) { desacel = vel / 0.42; modo = 'freia'; }
+        vel = Math.min(VMAX, vel + ACEL * dt);
+        const falta = alvo - ang;
+        if (falta <= (vel * vel) / (2 * FREIO) + vel * dt) { desacel = (vel * vel) / (2 * Math.max(0.01, falta)); modo = 'freia'; }
       } else if (modo === 'freia') {
         vel = Math.max(0, vel - desacel * dt);
-        if (vel === 0) { modo = 'parado'; ang %= Math.PI * 2; aoParar.splice(0).forEach(f => f()); }
+        if (vel === 0 || ang + vel * dt >= alvo) { ang = alvo % (Math.PI * 2); vel = 0; modo = 'parado'; aoParar.splice(0).forEach(f => f()); }
       }
       ang += vel * dt;
       tambor.rotation.x = ang;
@@ -443,17 +456,24 @@ window.Globo3D = (() => {
         for (let i = bolas.length - 1; i >= 0; i--) if (!quer.has(bolas[i].n)) { tirar(bolas[i]); bolas.splice(i, 1); mudou = true; }
         for (const b of bolas) { const t = textura(b.n); if (b.m.material.map !== t) { b.m.material.map = t; b.m.material.needsUpdate = true; mudou = true; } }
         // As que faltam entram por cima, algumas a cada quadro (pintar e enviar todas de uma vez travava o começo).
-        const tem = new Set([...bolas.map(b => b.n), ...fila]);
-        fila = fila.filter(n => quer.has(n)).concat(lista.filter(n => !tem.has(n)).sort(() => Math.random() - 0.5));
+        // Rodada nova (muitas bolas voltando de uma vez): o globo é esvaziado e todas entram de novo, numa ordem
+        // embaralhada, como quem despeja o saco de bolas; assim nenhuma cor fica junta no começo.
+        const tem = new Set([...bolas.map(b => b.n), ...fila]), voltam = lista.filter(n => !tem.has(n));
+        if (voltam.length > 8 && bolas.length) { for (const b of bolas) tirar(b); bolas.length = 0; fila = embaralhar([...lista]); mudou = true; }
+        else fila = embaralhar(fila.filter(n => quer.has(n)).concat(voltam));
         if (mudou || bolas.length + fila.length !== antes) acordar(4000);
       },
       // Freia já (no celular, quando a bola chega da mesa).
-      parar() { if (modo === 'gira') freiaEm = 0; },
-      // A manivela dá o tranco, o tambor dispara e freia sozinho.
-      girar(ms) {
-        if (calmo()) return;
-        modo = 'gira'; freiaEm = performance.now() + Math.max(120, ms - 440);
-        acordar(ms + 3000);
+      parar() { if (modo !== 'parado') { alvo = ang + (vel * vel) / (2 * FREIO); desacel = FREIO; modo = 'freia'; } },
+      // Quanto dura o giro de duas voltas, parado até parar (a mesa espera por ele e acerta o ritmo).
+      duracaoGiro: duracao(),
+      // Duas voltas a partir de onde está. Devolve quanto tempo vai levar.
+      girar() {
+        if (calmo()) return 0;
+        const d = duracao(modo === 'parado' ? 0 : vel);
+        alvo = ang + VOLTAS * Math.PI * 2; modo = 'gira';
+        acordar(d + 3000);
+        return d;
       },
       // Quando o globo para, a bola mais perto da portinha sai. Resolve com o número dela e onde parou na página.
       soltar(sugerido, aoBater) {

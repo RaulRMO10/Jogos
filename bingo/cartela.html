@@ -17,7 +17,7 @@
 
 <header class="topo">
   <h1>Bingo</h1>
-  <span class="chip-sala" id="chip-sala" hidden>Sala <b id="sala-cod"></b></span>
+  <button class="chip-sala" id="chip-sala" hidden aria-haspopup="dialog" title="Quem está na mesa"><span class="chip-rot">Sala</span> <b id="sala-cod"></b><span class="chip-gente" id="chip-gente" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.3"/><path d="M2.5 20c.4-3.8 3-6 6.5-6s6.1 2.2 6.5 6z"/><circle cx="17" cy="9" r="2.6"/><path d="M16.2 13.6c3 .1 5 2 5.3 5.4h-4.4"/></svg><span id="chip-n"></span></span></button>
   <span class="ligacao" id="ligacao" hidden><i></i><span>reconectando</span></span>
   <button class="eu" id="b-eu" hidden aria-haspopup="dialog"><i id="eu-cor"></i><span id="eu-nome"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
 </header>
@@ -51,6 +51,7 @@
     <p id="espera-texto">Esperando o PC começar a rodada</p>
     <p class="regras-rodada" id="espera-regras"></p>
     <ul class="na-mesa" id="na-mesa"></ul>
+    <p class="resumo-mesa" id="resumo-mesa"></p>
   </section>
   <div class="faixa-aviso" id="faixa" hidden></div>
   <section class="cartelas" id="cartelas"></section>
@@ -88,6 +89,17 @@
     <label class="chave-linha"><input type="checkbox" id="e-voz"><span>Cantar as bolas neste celular<small>Para quem joga de longe e não escuta a mesa.</small></span></label>
     <fieldset class="campo" id="e-quer-campo"><legend>Cartelas na próxima rodada</legend><div class="quantas" id="e-quer"></div></fieldset>
     <div class="folha-botoes"><button class="forte" value="salvar" id="b-salvar">Pronto</button><button class="sair" value="sair" id="b-sair">Sair da mesa</button></div>
+  </form>
+</dialog>
+
+<!-- Quem está na mesa: nomes e quantas cartelas cada um tem (as cartelas em si ficam com cada um) -->
+<dialog class="folha" id="d-gente" aria-labelledby="t-gente">
+  <form method="dialog">
+    <h2 id="t-gente">Na mesa</h2>
+    <p class="gente-resumo" id="gente-resumo"></p>
+    <ul class="gente-lista" id="gente-lista"></ul>
+    <p class="gente-nota" id="gente-nota"></p>
+    <div class="folha-botoes"><button class="forte" value="ok">Fechar</button></div>
   </form>
 </dialog>
 

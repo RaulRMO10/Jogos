@@ -205,8 +205,11 @@ dialog { border: 0; border-radius: 16px; padding: 22px 24px; max-width: min(520p
 @media (prefers-reduced-motion: reduce) { * { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
 
 /* ---------- tabuleiro em 3D ---------- */
-#tab.t3d { padding: 0; width: calc(var(--tab) * 1.11); height: calc(var(--tab) * 1.11); background: none; box-shadow: none; border-radius: 0; }
-.t3d-tela { display: block; width: 100%; height: 100%; touch-action: none; }
+/* [data-tres] vem do <head>: o lugar do tabuleiro 3D já nasce do tamanho certo, sem o desenho plano por baixo */
+#tab.t3d, [data-tres] #tab { padding: 0; width: calc(var(--tab) * 1.11); height: calc(var(--tab) * 1.11); background: none; box-shadow: none; border-radius: 0; }
+/* a tela 3D só aparece depois que os sombreadores ficam prontos (em segundo plano), e entra suave */
+.t3d-tela { display: block; width: 100%; height: 100%; touch-action: none; opacity: 0; transition: opacity .45s ease-out; }
+.t3d-tela.pronto { opacity: 1; }
 .t3d .t3d-tela.levando, .t3d .t3d-tela.girando { cursor: grabbing !important; }
 .t3d:focus-visible { outline: 2px solid #f0c46a99; outline-offset: 2px; box-shadow: none; border-radius: 14px; }
 .t3d .tb-promo { margin: 0; width: auto; }
@@ -293,8 +296,8 @@ dialog { border: 0; border-radius: 16px; padding: 22px 24px; max-width: min(520p
 
 /* ---------- tabuleiro 3D mais largo: a mesa em perspectiva é mais larga que alta ---------- */
 :root { --tab3a: calc(var(--tab) * 1.11); --tab3l: min(var(--tab3a) * 1.26, 100vw - 612px); }
-#tab.t3d { width: var(--tab3l); height: var(--tab3a); }
-.lado-tab:has(.t3d) .jogador { width: var(--tab3l); }
+#tab.t3d, [data-tres] #tab { width: var(--tab3l); height: var(--tab3a); }
+.lado-tab:has(.t3d) .jogador, [data-tres] .lado-tab .jogador { width: var(--tab3l); }
 
 /* ---------- janela de aparência ---------- */
 .dlg-ap { display: flex; flex-direction: column; gap: 4px; } .dlg-ap fieldset { margin-top: 10px; }
@@ -317,7 +320,7 @@ dialog:has(.dlg-ap) { max-width: min(640px, 100vw - 24px); }
 }
 @media (max-width: 900px) {
   .topo a.bt-som span { display: none; }
-  #tab.t3d { height: calc(var(--tab3l) * 0.8); }
+  #tab.t3d, [data-tres] #tab { height: calc(var(--tab3l) * 0.8); }
 }
 
 /* Acabamento: botões e opções que respondem ao mouse e ao clique, e janelas que abrem com uma mola leve. */

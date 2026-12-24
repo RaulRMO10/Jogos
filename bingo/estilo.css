@@ -63,6 +63,8 @@ main { padding: 58px 24px 22px; min-height: calc(100vh - 62px); }
 @keyframes surgir { from { opacity: 0; translate: 0 18px; scale: .97; } }
 .preparo h2, .lado-gente h2, .painel-cab h2, .minhas-cab h2 { font-family: Fredoka, sans-serif; font-size: 22px; font-weight: 600; }
 .preparo h2 small { font-family: Outfit, sans-serif; font-size: 15px; color: var(--apagado); font-weight: 400; margin-left: 6px; }
+.lado-gente h2 small { display: block; margin-top: 2px; font-family: Outfit, sans-serif; font-size: 14px; color: var(--apagado); font-weight: 400; }
+.lado-gente h2 small:empty { display: none; }
 .gente { display: grid; gap: 8px; margin-top: 10px; }
 .na-mesa .gente { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); min-height: 60px; }
 .gente li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 8px 12px 8px 8px; border-radius: 16px; background: rgb(255 255 255 / .07); transition: background-color .3s; }

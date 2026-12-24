@@ -120,14 +120,14 @@
     } else if (m.tipo === 'entrou') {
       const j = M.jogadores[m.id];
       if (j) {
-        j.online = true; enviarPara(m.id); render();
+        j.online = true; enviarPara(m.id); render(); espalharLogo();
         clearTimeout(quedas[m.id]); delete quedas[m.id];
         if (avisouQueda.delete(m.id) && M.fase === 'jogo') aviso(`${j.nome} voltou para a mesa`);
       }
     } else if (m.tipo === 'saiu') {
       const j = M.jogadores[m.id];
       if (j) {
-        j.online = false; render();
+        j.online = false; render(); espalharLogo();
         // Offline no meio da rodada, ela não ganha (o grito não chega); quando voltar, as cartelas voltam marcadas.
         // Uma piscada na conexão não vira aviso: só depois de uns segundos fora.
         clearTimeout(quedas[m.id]);
@@ -153,19 +153,21 @@
         // Mudou o número de cartelas: vale já, se a rodada ainda não começou; senão, na próxima.
         if (quer !== j.quer) { j.quer = quer; if (M.fase === 'sala') dar(j); }
       }
-      salvar(); render(); enviarPara(id);
+      salvar(); render(); enviarPara(id); espalharLogo(); // os outros celulares veem quem chegou e com quantas cartelas
     } else if (msg.t === 'grito') gritou(id, msg.marcas || {}, Number.isInteger(msg.etapa) ? msg.etapa : null);
     else if (msg.t === 'sair' && M.jogadores[id]?.tipo === 'cel') { delete M.jogadores[id]; salvar(); render(); espalhar(); }
   }
 
   // O que cada celular vê: a própria cartela, as bolas e quem está na mesa.
+  // No celular, o "Você" do PC vira "PC da mesa": para quem está no celular, "você" é ele mesmo.
+  const nomeCel = id => (M.jogadores[id]?.tipo === 'pc' && M.jogadores[id].nome === 'Você' ? 'PC da mesa' : nomeDe(id));
   function visao(id) {
     const j = M.jogadores[id], r = M.rodada;
     return {
       t: 'estado', sala: M.codigo, modo: M.modo, fase: M.fase, rodada: r?.id || null, bolas: r?.bolas || [], etapa: r ? r.etapa : 0, pausado,
-      regras: regrasDa(r), feitas: r?.feitas || 0, ultimos: r ? r.ganhadores[1].filter(q => q.ordem === r.feitas).map(q => nomeDe(q.id)) : [],
-      conf: r?.conf ? { etapa: r.conf.etapa, nomes: r.conf.quem.map(q => nomeDe(q.id)), minha: r.conf.quem.find(q => q.id === id) || null } : null,
-      ganhadores: r ? r.ganhadores.map(l => l.map(q => nomeDe(q.id))) : [[], []],
+      regras: regrasDa(r), feitas: r?.feitas || 0, ultimos: r ? r.ganhadores[1].filter(q => q.ordem === r.feitas).map(q => nomeCel(q.id)) : [],
+      conf: r?.conf ? { etapa: r.conf.etapa, nomes: r.conf.quem.map(q => nomeCel(q.id)), minha: r.conf.quem.find(q => q.id === id) || null } : null,
+      ganhadores: r ? r.ganhadores.map(l => l.map(q => nomeCel(q.id))) : [[], []],
       eu: {
         nome: j.nome, cor: j.cor, cartelas: j.cartelas, espera: r ? Math.max(0, (j.espera || 0) - r.bolas.length) : 0,
         // Os prêmios que ele levou nesta rodada, com a cartela e a linha que fechou (para acender no celular).
@@ -173,10 +175,13 @@
         // As cartelas que já levaram uma cartela cheia (quando vale mais de uma): não valem de novo.
         ganhas: r ? [...ganhas(r, id)] : [],
       },
-      gente: lista().map(x => ({ nome: x.nome, cor: x.cor, tipo: x.tipo, online: x.online, n: x.cartelas.length })),
+      gente: lista().map(x => ({ nome: nomeCel(x.id), cor: x.cor, tipo: x.tipo, online: x.online, n: x.cartelas.length, eu: x.id === id || undefined })),
     };
   }
   const espalhar = () => conexao?.lote(celulares().filter(j => j.online).map(j => ({ para: j.id, msg: visao(j.id) })));
+  // Quem entra, sai ou cai: avisa a mesa toda, juntando o que acontecer no mesmo quarto de segundo.
+  let tEspalhar = 0;
+  const espalharLogo = () => { clearTimeout(tEspalhar); tEspalhar = setTimeout(espalhar, 250); };
   function enviarPara(id) { if (conexao && M.jogadores[id]?.tipo === 'cel') conexao.mandar(id, visao(id)); }
   function avisar(id, texto, tipo = 'ok') {
     const j = M.jogadores[id];
@@ -198,7 +203,8 @@
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
         const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
         s.buffer = buf; f.type = 'bandpass'; f.frequency.value = 2800; f.Q.value = 1.4; g.gain.value = 0.0001;
-        for (let k = 0, fim = Math.round(dur / 0.041); k < fim; k++) { const q = t + k * 0.039 + Math.random() * 0.018; g.gain.setValueAtTime(0.0001, q); g.gain.linearRampToValueAtTime(0.06 + Math.random() * 0.12, q + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, q + 0.032); }
+        // O chocalho começa forte e vai sumindo enquanto o globo freia.
+        for (let k = 0, fim = Math.round(dur / 0.041); k < fim; k++) { const q = t + k * 0.039 + Math.random() * 0.018, env = Math.min(1, (fim - k) / (fim * 0.35)); g.gain.setValueAtTime(0.0001, q); g.gain.linearRampToValueAtTime((0.06 + Math.random() * 0.12) * env + 0.0002, q + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, q + 0.032); }
         s.connect(f).connect(g).connect(a.destination); s.start(t); s.stop(t + dur);
       } else if (tipo === 'quique') { const v = 0.05 + 0.13 * valor; tom(165, 0, 0.1, 'triangle', v); tom(540, 0, 0.03, 'square', v * 0.2); }
       else if (tipo === 'bola') { tom(392, 0, 0.1, 'triangle', 0.12); tom(784, 0.06, 0.22, 'sine', 0.09); }
@@ -479,8 +485,15 @@
     const ganhou = M.rodada?.ganhadores.some(l => l.some(q => q.id === j.id));
     return `<li data-id="${esc(j.id)}" class="${j.tipo}${j.tipo === 'cel' && !j.online ? ' fora' : ''}${ganhou ? ' ganhou' : ''}" style="--c:${j.cor}"><span class="avatar">${avatar}</span><b>${esc(j.nome)}</b><small>${onde} · ${e(j.cartelas.length, 'cartela', 'cartelas')}</small><span class="selos">${selos}</span></li>`;
   }
+  // "4 pessoas e 2 do computador · 11 cartelas"
+  function resumoMesa(gente) {
+    const pessoas = gente.filter(j => j.tipo !== 'robo').length, robos = gente.length - pessoas, cartelas = gente.reduce((s, j) => s + j.cartelas.length, 0);
+    return `${e(pessoas, 'pessoa', 'pessoas')}${robos ? ` e ${robos} do computador` : ''} · ${e(cartelas, 'cartela', 'cartelas')}`;
+  }
   function renderGente() {
-    pintarLista($('gente'), lista().map(j => linhaGente(j, false)));
+    const gente = lista();
+    if ($('conta-jogo').textContent !== resumoMesa(gente)) $('conta-jogo').textContent = resumoMesa(gente);
+    pintarLista($('gente'), gente.map(j => linhaGente(j, false)));
   }
   // Atualiza uma lista sem refazê-la: cada linha só muda se mudou, e só a linha nova entra animada.
   function pintarLista(ul, htmls) {
@@ -593,7 +606,7 @@
 
   function renderSala() {
     const gente = lista();
-    $('conta-gente').textContent = gente.length ? e(gente.length, 'jogador', 'jogadores') : '';
+    $('conta-gente').textContent = gente.length ? resumoMesa(gente) : '';
     pintarLista($('gente-sala'), gente.length ? gente.map(j => linhaGente(j, true)) : ['<li class="vazia" style="display:block;background:none">Ninguém ainda. Aponte a câmera do celular para o código ao lado, ou ponha cartelas neste PC.</li>']);
     const ok = humanos().length > 0;
     $('b-comecar').disabled = !ok;
@@ -639,7 +652,7 @@
     b.classList.remove('contando');
     if (M.fase !== 'jogo' || !M.ritmo || pausado || M.rodada?.conf) return;
     // O ritmo conta de bola a bola: tira o tempo que o globo leva girando e soltando a bola.
-    const t = ms ?? Math.max(1200, M.ritmo * 1000 - 800);
+    const t = ms ?? Math.max(1200, M.ritmo * 1000 - 800 - Math.max(0, (globo.duracaoGiro || 1050) - 1050));
     b.style.setProperty('--ritmo', t + 'ms');
     void b.offsetWidth;
     b.classList.add('contando');
@@ -657,8 +670,9 @@
     const parar = () => { animando = false; $('b-sortear').disabled = M.fase !== 'jogo'; $('globo').parentElement.classList.remove('girando'); };
     // Os celulares giram o globinho deles junto; a bola chega quando cair aqui.
     conexao?.lote(celulares().filter(j => j.online).map(j => ({ para: j.id, msg: { t: 'girando' } })));
-    const giro = calmo.matches ? 150 : 1050;
-    som('chocalho', giro / 1000 + 0.25); globo.girar(giro);
+    // O globo 3D dá duas voltas e diz quanto demora; o 2D gira o tempo pedido.
+    const giro = (calmo.matches ? 150 : globo.girar(1050)) || 1050;
+    som('chocalho', giro / 1000 + 0.25);
     await espera(giro);
     // Alguém gritou enquanto o globo girava: a bola não sai, a conferência vem primeiro.
     const segue = () => M.rodada === r && M.fase === 'jogo' && !r.conf;
